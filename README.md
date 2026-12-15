@@ -19,14 +19,29 @@
 - **双口径统计与开机自启**：支持在 **字数（中文按字 + 英文按词）** 与 **字符（中英文及标点总字符）** 之间切换，支持一键配置登录项自启与暂停/继续。
 - **纯本地隐私保护**：不联网、不上传，明确跳过密码框（`AXSecureTextField`），也不记录任何输入正文内容，仅保存统计数字于 `~/Library/Application Support/WordCounter/stats.json`。
 
-## 构建与运行
+## 安装与运行
 
-### 环境要求
+### 直接下载（推荐）
+
+前往 [GitHub Releases](https://github.com/nivag8899/WordCounter/releases/latest) 下载 Universal 通用安装包（原生支持 Apple Silicon 与 Intel Mac，需 macOS 13.0+）：
+
+1. 下载 `WordCounter-1.0.0-macOS-universal.dmg`（或 `.zip`）。
+2. 双击打开 DMG，将 `WordCounter.app` 拖入 `Applications` 文件夹并启动。
+3. **首次打开提示处理**：由于本项目为开源自签名应用（未经过 Apple Developer 公证），首次从浏览器下载打开时如果提示“无法验证开发者”或“已损坏”，请在终端执行一次以下命令清除隔离属性后重新打开：
+
+```bash
+xattr -cr /Applications/WordCounter.app
+open /Applications/WordCounter.app
+```
+
+### 从源码编译
+
+#### 环境要求
 
 - macOS 13.0 或更高版本（Apple Silicon；若为 Intel Mac，请将 `build.sh` 中的 `-target arm64-apple-macosx13.0` 调整为 `x86_64-apple-macosx13.0`）
 - Xcode Command Line Tools（`xcode-select --install`）
 
-### 一键编译安装
+#### 一键编译安装
 
 ```bash
 git clone https://github.com/nivag8899/WordCounter.git
@@ -36,6 +51,7 @@ open /Applications/WordCounter.app
 ```
 
 > 若 `/Applications` 目录无写入权限，脚本会自动安装至 `~/Applications/WordCounter.app`。
+> 如需打包 Universal 通用版本（`.dmg` + `.zip`），可运行 `./Scripts/package_release.sh`。
 
 ## 首次使用权限配置
 
