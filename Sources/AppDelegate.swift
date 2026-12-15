@@ -68,22 +68,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func bindStoreUpdates() {
-        let primaryChanges = statsStore.$todayStats
+        statsStore.$todayStats
             .combineLatest(
                 statsStore.$countMode,
-                statsStore.$isPaused,
+                statsStore.$statusBarStyle,
                 statsStore.$hasAccessibilityPermission
             )
-            .map { _ in () }
-
-        let appearanceChanges = statsStore.$dailyGoal
-            .combineLatest(statsStore.$statusBarStyle, statsStore.$accentTheme)
-            .map { _ in () }
-
-        primaryChanges
-            .merge(with: appearanceChanges)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] in
+            .sink { [weak self] _, _, _, _ in
                 self?.updateStatusItemAppearance()
             }
             .store(in: &cancellables)
@@ -111,7 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Status Bar Rendering (Live Ring + Classic + Minimal)
+    // MARK: - Status Bar Appearance
 
     private func updateStatusItemAppearance() {
         guard let button = statusItem.button else { return }
@@ -125,16 +117,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let formatted = Self.formatStatusCount(statsStore.todayPrimaryCount)
 
-        if statsStore.isPaused {
-            button.image = Self.makeSymbolImage("pause.circle")
-            button.imagePosition = .imageLeading
-            button.title = " \(formatted)"
-            return
-        }
-
         switch statsStore.statusBarStyle {
-        case .ringAndCount:
-            button.image = Self.makeRingImage(progress: statsStore.dailyGoalProgress)
+        case .frogAndCount:
+            button.image = MenuBarFrogIcon.makeTemplateImage()
             button.imagePosition = .imageLeading
             button.title = " \(formatted) \(statsStore.countMode.unitLabel)"
         case .iconAndCount:
@@ -156,53 +141,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let configured = image.withSymbolConfiguration(config) ?? image
         configured.isTemplate = true
         return configured
-    }
-
-    /// Draws a crisp 15x15pt template circular progress ring for the macOS menu bar.
-    private static func makeRingImage(progress: Double) -> NSImage {
-        let size = NSSize(width: 15, height: 15)
-        let clamped = max(0.0, min(1.0, progress))
-        let image = NSImage(size: size, flipped: false) { rect in
-            let center = NSPoint(x: rect.midX, y: rect.midY)
-            let radius: CGFloat = 5.4
-
-            // Subtle background track
-            let trackPath = NSBezierPath()
-            trackPath.appendArc(withCenter: center, radius: radius, startAngle: 0, endAngle: 360)
-            trackPath.lineWidth = 1.8
-            NSColor.black.withAlphaComponent(0.28).setStroke()
-            trackPath.stroke()
-
-            // Foreground progress arc sweeping clockwise from 12 o'clock (90 deg in non-flipped coords)
-            if clamped > 0.005 {
-                let startAngle: CGFloat = 90
-                let endAngle: CGFloat = 90 - CGFloat(clamped) * 360
-                let arcPath = NSBezierPath()
-                arcPath.appendArc(
-                    withCenter: center,
-                    radius: radius,
-                    startAngle: startAngle,
-                    endAngle: endAngle,
-                    clockwise: true
-                )
-                arcPath.lineWidth = 2.0
-                arcPath.lineCapStyle = .round
-                NSColor.black.setStroke()
-                arcPath.stroke()
-            }
-
-            // Crisp center dot once daily goal is achieved
-            if progress >= 1.0 {
-                let dotRect = NSRect(x: center.x - 1.8, y: center.y - 1.8, width: 3.6, height: 3.6)
-                let dotPath = NSBezierPath(ovalIn: dotRect)
-                NSColor.black.setFill()
-                dotPath.fill()
-            }
-
-            return true
-        }
-        image.isTemplate = true
-        return image
     }
 
     // MARK: - Interactions
@@ -235,16 +173,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         closePopover()
         let menu = NSMenu()
 
-        let shareItem = NSMenuItem(title: "复制今日战报卡片", action: #selector(menuShareCard), keyEquivalent: "")
+        let shareItem = NSMenuItem(title: "复制今日奶蛙战报", action: #selector(menuShareCard), keyEquivalent: "")
         shareItem.target = self
         menu.addItem(shareItem)
-
-        let pauseTitle = statsStore.isPaused ? "恢复统计" : "暂停统计"
-        let pauseItem = NSMenuItem(title: pauseTitle, action: #selector(menuTogglePause), keyEquivalent: "")
-        pauseItem.target = self
-        menu.addItem(pauseItem)
-
-        menu.addItem(NSMenuItem.separator())
 
         let exportItem = NSMenuItem(title: "导出历史数据 (CSV)...", action: #selector(menuExportCSV), keyEquivalent: "")
         exportItem.target = self
@@ -252,7 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
-        let quitItem = NSMenuItem(title: "退出字数统计", action: #selector(menuQuit), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "退出", action: #selector(menuQuit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -263,10 +194,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func menuShareCard() {
         _ = ShareCardRenderer.copyToClipboard(store: statsStore)
-    }
-
-    @objc private func menuTogglePause() {
-        statsStore.isPaused.toggle()
     }
 
     @objc private func menuExportCSV() {

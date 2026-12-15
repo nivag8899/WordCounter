@@ -7,14 +7,9 @@ func makeMockStore(
     counts35: [Int],
     now: Date,
     countMode: CountMode = .words,
-    pinyinMode: PinyinMode = .quanpin,
-    dailyGoal: Int = 2000,
-    accentTheme: AccentTheme = .indigo,
-    statusBarStyle: StatusBarStyle = .ringAndCount,
-    isPaused: Bool = false,
     hasPermission: Bool = true,
-    largeAppsStressTest: Bool = false,
     extraApps: Bool = false,
+    largeStress: Bool = false,
     liveWPM: Int = 0
 ) -> StatsStore {
     let df = DateFormatter()
@@ -40,7 +35,6 @@ func makeMockStore(
             var hourlyW = Array(repeating: 0, count: 24)
             var hourlyC = Array(repeating: 0, count: 24)
             if total > 0 {
-                // Realistic workday writing curve peaking around 10am, 14pm, 20pm
                 let weights: [(Int, Double)] = [
                     (9, 0.08), (10, 0.14), (11, 0.11), (13, 0.06),
                     (14, 0.21), (15, 0.13), (16, 0.09), (17, 0.05),
@@ -55,50 +49,38 @@ func makeMockStore(
 
             var apps: [String: AppWordStats] = [:]
             if total > 0 {
-                if largeAppsStressTest && offset == 0 {
-                    let ratios: [(String, String, Double)] = [
+                var ratios: [(String, String, Double)] = [
+                    ("com.apple.Notes", "备忘录", 0.44),
+                    ("com.apple.Safari", "Safari 浏览器", 0.26),
+                    ("com.apple.Terminal", "终端", 0.18),
+                    ("com.apple.TextEdit", "文本编辑", 0.12)
+                ]
+                if largeStress && offset == 0 {
+                    ratios = [
                         ("com.microsoft.VSCodeInsiders", "Visual Studio Code - Insiders", 0.48),
                         ("com.apple.Notes", "备忘录", 0.25),
                         ("com.apple.Safari", "Safari 浏览器", 0.17),
                         ("com.apple.Terminal", "终端", 0.10)
                     ]
-                    for (bid, name, r) in ratios {
-                        apps[bid] = AppWordStats(
-                            name: name,
-                            cjkChars: Int(Double(cjk) * r),
-                            englishWords: Int(Double(engWords) * r),
-                            englishChars: Int(Double(engChars) * r),
-                            otherChars: Int(Double(other) * r),
-                            keystrokes: Int(Double(keys) * r)
-                        )
-                    }
-                } else {
-                    var ratios: [(String, String, Double)] = [
-                        ("com.apple.Notes", "备忘录", 0.44),
-                        ("com.apple.Safari", "Safari 浏览器", 0.26),
-                        ("com.apple.Terminal", "终端", 0.18),
-                        ("com.apple.TextEdit", "文本编辑", 0.12)
+                } else if extraApps {
+                    ratios = [
+                        ("com.apple.Notes", "备忘录", 0.36),
+                        ("com.apple.Safari", "Safari 浏览器", 0.24),
+                        ("com.apple.Terminal", "终端", 0.16),
+                        ("com.apple.TextEdit", "文本编辑", 0.11),
+                        ("com.apple.mail", "邮件", 0.08),
+                        ("com.apple.finder", "访达", 0.05)
                     ]
-                    if extraApps {
-                        ratios = [
-                            ("com.apple.Notes", "备忘录", 0.36),
-                            ("com.apple.Safari", "Safari 浏览器", 0.24),
-                            ("com.apple.Terminal", "终端", 0.16),
-                            ("com.apple.TextEdit", "文本编辑", 0.11),
-                            ("com.apple.mail", "邮件", 0.08),
-                            ("com.apple.finder", "访达", 0.05)
-                        ]
-                    }
-                    for (bid, name, r) in ratios {
-                        apps[bid] = AppWordStats(
-                            name: name,
-                            cjkChars: Int(Double(cjk) * r),
-                            englishWords: Int(Double(engWords) * r),
-                            englishChars: Int(Double(engChars) * r),
-                            otherChars: Int(Double(other) * r),
-                            keystrokes: Int(Double(keys) * r)
-                        )
-                    }
+                }
+                for (bid, name, r) in ratios {
+                    apps[bid] = AppWordStats(
+                        name: name,
+                        cjkChars: Int(Double(cjk) * r),
+                        englishWords: Int(Double(engWords) * r),
+                        englishChars: Int(Double(engChars) * r),
+                        otherChars: Int(Double(other) * r),
+                        keystrokes: Int(Double(keys) * r)
+                    )
                 }
             }
 
@@ -124,66 +106,106 @@ func makeMockStore(
         initialDays: days
     )
     store.countMode = countMode
-    store.pinyinMode = pinyinMode
-    store.dailyGoal = dailyGoal
-    store.accentTheme = accentTheme
-    store.statusBarStyle = statusBarStyle
-    store.isPaused = isPaused
     store.hasAccessibilityPermission = hasPermission
     store.currentWPM = liveWPM
     return store
 }
 
+/// Renders a SwiftUI view inside a macOS 26 Liquid Glass panel over a colorful desktop wallpaper
+/// so screenshots faithfully show true optical Liquid Glass translucency & legibility.
 @MainActor
-func renderPopover(
+func renderLiquidGlassPopover(
     view: PopoverView,
     isDark: Bool,
     to outputPath: String
 ) throws {
     let appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)!
-
-    let container = NSView(frame: .zero)
-    container.wantsLayer = true
-    container.appearance = appearance
-
-    let backdrop = NSVisualEffectView(frame: .zero)
-    backdrop.material = .popover
-    backdrop.blendingMode = .withinWindow
-    backdrop.state = .active
-    backdrop.wantsLayer = true
-    backdrop.layer?.cornerRadius = 16
-    backdrop.layer?.masksToBounds = true
-    backdrop.layer?.backgroundColor = (isDark
-        ? NSColor(calibratedRed: 0.115, green: 0.120, blue: 0.145, alpha: 1.0)
-        : NSColor(calibratedRed: 0.945, green: 0.952, blue: 0.972, alpha: 1.0)
-    ).cgColor
-    backdrop.layer?.borderColor = (isDark
-        ? NSColor.white.withAlphaComponent(0.14)
-        : NSColor.black.withAlphaComponent(0.10)
-    ).cgColor
-    backdrop.layer?.borderWidth = 1.0
-
+    NSApp.appearance = appearance
     let hosted = NSHostingView(rootView: view.environment(\.colorScheme, isDark ? .dark : .light))
     hosted.appearance = appearance
-    hosted.translatesAutoresizingMaskIntoConstraints = false
 
     let fitting = hosted.fittingSize
     print("Preview \(URL(fileURLWithPath: outputPath).lastPathComponent): fittingSize = \(fitting.width) x \(fitting.height)")
-    assert(abs(fitting.width - 344.0) < 1.0, "Expected width 344, got \(fitting.width)")
+    assert(abs(fitting.width - 332.0) < 1.0, "Expected width 332, got \(fitting.width)")
 
-    let padding: CGFloat = 18
+    let padding: CGFloat = 24
     let totalSize = NSSize(width: fitting.width + padding * 2, height: fitting.height + padding * 2)
 
-    container.frame = NSRect(origin: .zero, size: totalSize)
-    container.layer?.backgroundColor = (isDark
-        ? NSColor(calibratedRed: 0.065, green: 0.070, blue: 0.088, alpha: 1.0)
-        : NSColor(calibratedRed: 0.85, green: 0.875, blue: 0.92, alpha: 1.0)
-    ).cgColor
+    // Colorful macOS Tahoe-inspired wallpaper backdrop so Liquid Glass refraction shines through
+    let wallpaperView = NSHostingView(
+        rootView: ZStack {
+            if isDark {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.08, green: 0.14, blue: 0.24),
+                        Color(red: 0.13, green: 0.10, blue: 0.22),
+                        Color(red: 0.07, green: 0.18, blue: 0.18)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                Circle()
+                    .fill(Color(red: 0.25, green: 0.65, blue: 0.55).opacity(0.32))
+                    .frame(width: 240, height: 240)
+                    .blur(radius: 50)
+                    .offset(x: -70, y: -120)
+                Circle()
+                    .fill(Color(red: 0.90, green: 0.62, blue: 0.25).opacity(0.24))
+                    .frame(width: 220, height: 220)
+                    .blur(radius: 55)
+                    .offset(x: 90, y: 110)
+            } else {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.72, green: 0.87, blue: 0.96),
+                        Color(red: 0.84, green: 0.92, blue: 0.85),
+                        Color(red: 0.96, green: 0.88, blue: 0.78)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                Circle()
+                    .fill(Color(red: 0.48, green: 0.82, blue: 0.64).opacity(0.35))
+                    .frame(width: 240, height: 240)
+                    .blur(radius: 45)
+                    .offset(x: -80, y: -110)
+                Circle()
+                    .fill(Color(red: 0.98, green: 0.78, blue: 0.44).opacity(0.35))
+                    .frame(width: 220, height: 220)
+                    .blur(radius: 50)
+                    .offset(x: 85, y: 120)
+            }
+        }
+        .frame(width: totalSize.width, height: totalSize.height)
+    )
+    wallpaperView.frame = NSRect(origin: .zero, size: totalSize)
 
-    backdrop.frame = NSRect(x: padding, y: padding, width: fitting.width, height: fitting.height)
+    let root = NSView(frame: NSRect(origin: .zero, size: totalSize))
+    root.wantsLayer = true
+    root.appearance = appearance
+    root.addSubview(wallpaperView)
+
+    let panelFrame = NSRect(x: padding, y: padding, width: fitting.width, height: fitting.height)
     hosted.frame = NSRect(origin: .zero, size: fitting)
-    backdrop.addSubview(hosted)
-    container.addSubview(backdrop)
+
+    if #available(macOS 26.0, *) {
+        let glassPanel = NSGlassEffectView(frame: panelFrame)
+        glassPanel.cornerRadius = 22
+        glassPanel.style = .regular
+        glassPanel.appearance = appearance
+        glassPanel.contentView = hosted
+        root.addSubview(glassPanel)
+    } else {
+        let vfx = NSVisualEffectView(frame: panelFrame)
+        vfx.material = .popover
+        vfx.blendingMode = .withinWindow
+        vfx.state = .active
+        vfx.wantsLayer = true
+        vfx.layer?.cornerRadius = 22
+        vfx.layer?.masksToBounds = true
+        vfx.addSubview(hosted)
+        root.addSubview(vfx)
+    }
 
     let window = NSWindow(
         contentRect: NSRect(origin: .zero, size: totalSize),
@@ -195,9 +217,9 @@ func renderPopover(
     window.appearance = appearance
     window.isOpaque = false
     window.backgroundColor = .clear
-    window.contentView = container
+    window.contentView = root
     window.layoutIfNeeded()
-    container.layoutSubtreeIfNeeded()
+    root.layoutSubtreeIfNeeded()
 
     defer {
         window.orderOut(nil)
@@ -220,12 +242,93 @@ func renderPopover(
         throw NSError(domain: "PreviewRender", code: 1)
     }
     rep.size = totalSize
-    container.cacheDisplay(in: container.bounds, to: rep)
+    root.cacheDisplay(in: root.bounds, to: rep)
 
     guard let pngData = rep.representation(using: .png, properties: [:]) else {
         throw NSError(domain: "PreviewRender", code: 2)
     }
     try pngData.write(to: URL(fileURLWithPath: outputPath))
+}
+
+@MainActor
+func renderAll10FrogsSheet(to outputPath: String) throws {
+    let appearance = NSAppearance(named: .darkAqua)!
+    let columns = Array(repeating: GridItem(.fixed(136), spacing: 14), count: 3)
+    let sheet = VStack(spacing: 16) {
+        Text("奶家人 · 全 6 级 3D 进化图鉴")
+            .font(.system(size: 16, weight: .bold, design: .rounded))
+            .foregroundColor(.white)
+
+        LazyVGrid(columns: columns, spacing: 14) {
+            ForEach(FrogTier.allCases) { tier in
+                VStack(spacing: 6) {
+                    MilkFrogView(tier: tier, size: 88, isUnlocked: true)
+                    Text("Lv.\(tier.rawValue) \(tier.name)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.white)
+                    Text("\(tier.thresholdLabel) 字 · \(tier.quip)")
+                        .font(.system(size: 10))
+                        .foregroundColor(Color.white.opacity(0.62))
+                        .lineLimit(1)
+                }
+                .padding(.vertical, 12)
+                .padding(.horizontal, 8)
+                .frame(width: 136)
+                .background(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Color.white.opacity(0.07))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(tier.badgeColor.opacity(0.35), lineWidth: 0.8)
+                        )
+                )
+            }
+        }
+    }
+    .padding(24)
+    .background(Color(red: 0.08, green: 0.10, blue: 0.11))
+    .environment(\.colorScheme, .dark)
+
+    let hosted = NSHostingView(rootView: sheet)
+    hosted.appearance = appearance
+    let fitting = hosted.fittingSize
+    hosted.frame = NSRect(origin: .zero, size: fitting)
+
+    let window = NSWindow(
+        contentRect: NSRect(origin: .zero, size: fitting),
+        styleMask: [.borderless],
+        backing: .buffered,
+        defer: false
+    )
+    window.isReleasedWhenClosed = false
+    window.appearance = appearance
+    window.contentView = hosted
+    window.layoutIfNeeded()
+    hosted.layoutSubtreeIfNeeded()
+
+    defer {
+        window.orderOut(nil)
+        window.contentView = nil
+    }
+
+    let scale = 2
+    guard let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: Int(fitting.width) * scale,
+        pixelsHigh: Int(fitting.height) * scale,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+    ) else { return }
+    rep.size = fitting
+    hosted.cacheDisplay(in: hosted.bounds, to: rep)
+    if let png = rep.representation(using: .png, properties: [:]) {
+        try png.write(to: URL(fileURLWithPath: outputPath))
+    }
 }
 
 @main
@@ -246,7 +349,6 @@ struct PreviewGenerator {
         df.dateFormat = "yyyy-MM-dd"
         let threeDaysAgoKey = df.string(from: cal.date(byAdding: .day, value: -3, to: cal.startOfDay(for: now))!)
 
-        // Realistic 35-day history ending on a 6-day streak
         let rich35: [Int] = [
             820, 1450, 2100, 0, 1680, 2400, 950,
             1900, 2250, 1100, 2600, 1780, 0, 620,
@@ -255,25 +357,30 @@ struct PreviewGenerator {
             1120, 2340, 890, 1840, 1450, 1920, 2486
         ]
 
-        // 1. Dashboard Light - Apps tab (83% toward 3,000 goal)
-        let store1 = makeMockStore(counts35: rich35, now: now, dailyGoal: 3000, accentTheme: .indigo, extraApps: true)
-        try renderPopover(
+        // 0. All 10 Soft-Clay Milk Frogs close-up sheet
+        try renderAll10FrogsSheet(to: "\(outDir)/00_all_10_frogs.png")
+
+        // 1. Dashboard Light (736 words = 14 units -> 大奶蛙 + 奶鸡 + 奶粉!)
+        var light35 = rich35
+        light35[light35.count - 1] = 736
+        let store1 = makeMockStore(counts35: light35, now: now, extraApps: true)
+        try renderLiquidGlassPopover(
             view: PopoverView(store: store1, onRequestAccessibility: {}, onQuit: {}),
             isDark: false,
-            to: "\(outDir)/01_dashboard_light_apps.png"
+            to: "\(outDir)/01_dashboard_light.png"
         )
 
-        // 2. Dashboard Dark - Apps tab (124% Goal Achieved!)
-        let store2 = makeMockStore(counts35: rich35, now: now, dailyGoal: 2000, accentTheme: .indigo, extraApps: true)
-        try renderPopover(
-            view: PopoverView(store: store2, onRequestAccessibility: {}, onQuit: {}),
+        // 2. Dashboard Dark (2,486 words = 49 units -> 奶神 + 奶天使 + 小奶蛙!)
+        let store2 = makeMockStore(counts35: rich35, now: now, extraApps: true, liveWPM: 46)
+        try renderLiquidGlassPopover(
+            view: PopoverView(store: store2, onRequestAccessibility: {}, onQuit: {}, initialActiveFrogQuip: "奶神：奶神降临！"),
             isDark: true,
-            to: "\(outDir)/02_dashboard_dark_apps.png"
+            to: "\(outDir)/02_dashboard_dark.png"
         )
 
-        // 3. Dashboard Dark - Trend 7-Day Bar Chart (with hover)
-        let store3 = makeMockStore(counts35: rich35, now: now, dailyGoal: 2000, accentTheme: .indigo)
-        try renderPopover(
+        // 3. Dashboard Dark - Trend 7-Day + Hovered Day
+        let store3 = makeMockStore(counts35: rich35, now: now)
+        try renderLiquidGlassPopover(
             view: PopoverView(
                 store: store3,
                 onRequestAccessibility: {},
@@ -283,12 +390,12 @@ struct PreviewGenerator {
                 initialHoveredDayKey: threeDaysAgoKey
             ),
             isDark: true,
-            to: "\(outDir)/03_dashboard_dark_trend.png"
+            to: "\(outDir)/03_trend_dark.png"
         )
 
-        // 4. Dashboard Dark - Trend 5-Week Heatmap
-        let store4 = makeMockStore(counts35: rich35, now: now, dailyGoal: 2000, accentTheme: .indigo)
-        try renderPopover(
+        // 4. Dashboard Dark - 5-Week Heatmap
+        let store4 = makeMockStore(counts35: rich35, now: now)
+        try renderLiquidGlassPopover(
             view: PopoverView(
                 store: store4,
                 onRequestAccessibility: {},
@@ -297,12 +404,12 @@ struct PreviewGenerator {
                 initialTrendSubMode: .heatmap
             ),
             isDark: true,
-            to: "\(outDir)/04_dashboard_dark_heatmap.png"
+            to: "\(outDir)/04_heatmap_dark.png"
         )
 
-        // 5. Dashboard Light - Hourly 24h Rhythm + Sunset Theme
-        let store5 = makeMockStore(counts35: rich35, now: now, dailyGoal: 2500, accentTheme: .sunset)
-        try renderPopover(
+        // 5. Dashboard Light - 24h Hourly Rhythm
+        let store5 = makeMockStore(counts35: rich35, now: now)
+        try renderLiquidGlassPopover(
             view: PopoverView(
                 store: store5,
                 onRequestAccessibility: {},
@@ -311,58 +418,61 @@ struct PreviewGenerator {
                 initialHoveredHour: 14
             ),
             isDark: false,
-            to: "\(outDir)/05_dashboard_light_hourly.png"
+            to: "\(outDir)/05_hourly_light.png"
         )
 
-        // 6. Settings Panel Dark (with inline reset confirmation)
-        let store6 = makeMockStore(counts35: rich35, now: now, dailyGoal: 2000, accentTheme: .indigo)
-        try renderPopover(
+        // 6. Frog Dex (软陶奶蛙图鉴) Dark
+        let store6 = makeMockStore(counts35: rich35, now: now)
+        try renderLiquidGlassPopover(
             view: PopoverView(
                 store: store6,
                 onRequestAccessibility: {},
                 onQuit: {},
-                initialShowSettings: true,
+                initialScreen: .frogDex
+            ),
+            isDark: true,
+            to: "\(outDir)/06_frog_dex_dark.png"
+        )
+
+        // 7. Minimal Settings Dark
+        let store7 = makeMockStore(counts35: rich35, now: now)
+        try renderLiquidGlassPopover(
+            view: PopoverView(
+                store: store7,
+                onRequestAccessibility: {},
+                onQuit: {},
+                initialScreen: .settings,
                 initialShowResetConfirmation: true
             ),
             isDark: true,
-            to: "\(outDir)/06_settings_dark.png"
+            to: "\(outDir)/07_settings_dark.png"
         )
 
-        // 7. Large Numbers + Long App Name + Live WPM + Emerald Theme Stress Test
-        let huge35 = Array(repeating: 68000, count: 28) + [42100, 98300, 152000, 64800, 88200, 110400, 128450]
-        let store7 = makeMockStore(
-            counts35: huge35,
-            now: now,
-            countMode: .characters,
-            dailyGoal: 50000,
-            accentTheme: .emerald,
-            largeAppsStressTest: true,
-            liveWPM: 168
-        )
-        try renderPopover(
-            view: PopoverView(store: store7, onRequestAccessibility: {}, onQuit: {}),
-            isDark: true,
-            to: "\(outDir)/07_stress_large_dark.png"
-        )
-
-        // 8. Permission Light (empty unauthorized state)
-        let zeros35 = Array(repeating: 0, count: 35)
-        let store8 = makeMockStore(counts35: zeros35, now: now, dailyGoal: 2000, hasPermission: false)
-        try renderPopover(
+        // 8. Heavy Stress Test (King Frog + 6-digit counts + long app name!)
+        let huge35 = Array(repeating: 14000, count: 34) + [26840]
+        let store8 = makeMockStore(counts35: huge35, now: now, largeStress: true, liveWPM: 82)
+        try renderLiquidGlassPopover(
             view: PopoverView(store: store8, onRequestAccessibility: {}, onQuit: {}),
-            isDark: false,
-            to: "\(outDir)/08_permission_light.png"
+            isDark: true,
+            to: "\(outDir)/08_king_stress_dark.png"
         )
 
-        // 9. Shareable Daily Card PNG ("今日码字战报")
-        let store9 = makeMockStore(counts35: rich35, now: now, dailyGoal: 2000, accentTheme: .indigo, extraApps: true)
-        if let cardPNG = ShareCardRenderer.renderPNGData(store: store9) {
-            try cardPNG.write(to: URL(fileURLWithPath: "\(outDir)/09_share_card.png"))
-            print("Rendered Share Card: 09_share_card.png (\(cardPNG.count) bytes)")
-        } else {
-            throw NSError(domain: "PreviewRender", code: 3)
+        // 9. Unauthorized Empty Light State
+        let zeros35 = Array(repeating: 0, count: 35)
+        let store9 = makeMockStore(counts35: zeros35, now: now, hasPermission: false)
+        try renderLiquidGlassPopover(
+            view: PopoverView(store: store9, onRequestAccessibility: {}, onQuit: {}),
+            isDark: false,
+            to: "\(outDir)/09_permission_empty_light.png"
+        )
+
+        // 10. 4x Ultra-HD Shareable Daily Frog Card PNG
+        let store10 = makeMockStore(counts35: light35, now: now, extraApps: true)
+        if let cardPNG = ShareCardRenderer.renderPNGData(store: store10, scale: 4) {
+            try cardPNG.write(to: URL(fileURLWithPath: "\(outDir)/10_share_card.png"))
+            print("Rendered 4x UHD Share Card: \(cardPNG.count) bytes")
         }
 
-        print("Rendered all v2.0 previews to \(outDir)")
+        print("Rendered all 11 Liquid Glass & Milk Frog previews to \(outDir)")
     }
 }

@@ -25,7 +25,9 @@ swift "$ROOT_DIR/Scripts/make_icon.swift" "$ICONSET_DIR"
 iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
 
 SWIFT_SOURCES=(
-  "$ROOT_DIR/Sources/Theme.swift"
+  "$ROOT_DIR/Sources/LiquidGlass.swift"
+  "$ROOT_DIR/Sources/FrogSystem.swift"
+  "$ROOT_DIR/Sources/MilkFrogView.swift"
   "$ROOT_DIR/Sources/PinyinEstimator.swift"
   "$ROOT_DIR/Sources/TextDeltaAnalyzer.swift"
   "$ROOT_DIR/Sources/StatsStore.swift"
@@ -63,6 +65,9 @@ lipo -create \
 lipo -info "$MACOS_DIR/WordCounter"
 
 cp "$ROOT_DIR/Resources/Info.plist" "$CONTENTS_DIR/Info.plist"
+if [ -d "$ROOT_DIR/Resources/Frogs" ]; then
+  cp -R "$ROOT_DIR/Resources/Frogs" "$RESOURCES_DIR/Frogs"
+fi
 
 echo "==> Ad-hoc code signing..."
 codesign --force --deep --sign - "$APP_BUNDLE"

@@ -1,6 +1,12 @@
 import SwiftUI
 import AppKit
 
+enum PopoverScreen: Equatable {
+    case dashboard
+    case frogDex
+    case settings
+}
+
 enum InsightsTab: String, CaseIterable, Identifiable {
     case apps
     case trend
@@ -53,16 +59,18 @@ struct PopoverView: View {
     let onQuit: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @State private var screen: PopoverScreen
     @State private var insightsTab: InsightsTab
     @State private var trendSubMode: TrendSubMode
     @State private var appScope: AppScope
     @State private var showAllApps: Bool
-    @State private var showSettings: Bool
     @State private var showResetConfirmation: Bool
     @State private var hoveredDayKey: String?
     @State private var hoveredHeatmapKey: String?
     @State private var hoveredHour: Int?
     @State private var hoveredAppID: String?
+    @State private var squishedFrogID: String?
+    @State private var activeFrogQuip: String?
     @State private var toastMessage: String?
 
     init(
@@ -71,53 +79,70 @@ struct PopoverView: View {
         onShareCard: @escaping () -> Bool = { false },
         onExportCSV: @escaping () -> Void = {},
         onQuit: @escaping () -> Void,
+        initialScreen: PopoverScreen = .dashboard,
         initialInsightsTab: InsightsTab = .apps,
         initialTrendSubMode: TrendSubMode = .sevenDays,
         initialAppScope: AppScope = .today,
         initialShowAllApps: Bool = false,
-        initialShowSettings: Bool = false,
         initialShowResetConfirmation: Bool = false,
         initialHoveredDayKey: String? = nil,
         initialHoveredHour: Int? = nil,
-        initialToastMessage: String? = nil
+        initialActiveFrogQuip: String? = nil
     ) {
         self.store = store
         self.onRequestAccessibility = onRequestAccessibility
         self.onShareCard = onShareCard
         self.onExportCSV = onExportCSV
         self.onQuit = onQuit
+        _screen = State(initialValue: initialScreen)
         _insightsTab = State(initialValue: initialInsightsTab)
         _trendSubMode = State(initialValue: initialTrendSubMode)
         _appScope = State(initialValue: initialAppScope)
         _showAllApps = State(initialValue: initialShowAllApps)
-        _showSettings = State(initialValue: initialShowSettings)
         _showResetConfirmation = State(initialValue: initialShowResetConfirmation)
         _hoveredDayKey = State(initialValue: initialHoveredDayKey)
         _hoveredHour = State(initialValue: initialHoveredHour)
-        _toastMessage = State(initialValue: initialToastMessage)
+        _activeFrogQuip = State(initialValue: initialActiveFrogQuip)
     }
 
-    // MARK: - Adaptive Design Tokens
+    // MARK: - Harmonious Botanical + Liquid Glass Ink Tokens
 
     private var isDark: Bool { colorScheme == .dark }
-    private var theme: AccentTheme { store.accentTheme }
-    private var primaryAccent: Color { theme.primaryColor(isDark: isDark) }
-    private var secondaryAccent: Color { theme.secondaryColor(isDark: isDark) }
 
-    private var cardFill: Color {
-        isDark ? Color.white.opacity(0.062) : Color.white.opacity(0.80)
+    private var primaryInk: Color {
+        isDark ? Color.white.opacity(0.94) : Color.black.opacity(0.88)
     }
 
-    private var cardStroke: Color {
-        isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.068)
+    private var secondaryInk: Color {
+        isDark ? Color.white.opacity(0.58) : Color.black.opacity(0.52)
     }
 
-    private var hairlineDivider: Color {
-        isDark ? Color.white.opacity(0.075) : Color.black.opacity(0.06)
+    private var tertiaryInk: Color {
+        isDark ? Color.white.opacity(0.38) : Color.black.opacity(0.34)
+    }
+
+    private var frogGreen: Color {
+        isDark ? Color(red: 0.44, green: 0.86, blue: 0.50) : Color(red: 0.20, green: 0.66, blue: 0.32)
+    }
+
+    private var frogGold: Color {
+        isDark ? Color(red: 0.99, green: 0.81, blue: 0.36) : Color(red: 0.86, green: 0.61, blue: 0.12)
+    }
+
+    private var warmOrange: Color {
+        Color(red: 0.95, green: 0.49, blue: 0.12)
+    }
+
+    private var hairline: Color {
+        isDark ? Color.white.opacity(0.085) : Color.black.opacity(0.065)
     }
 
     private var mutedBarFill: Color {
-        isDark ? Color.white.opacity(0.17) : Color.black.opacity(0.11)
+        isDark ? Color.white.opacity(0.18) : Color.black.opacity(0.10)
+    }
+
+    private var pondState: FrogPondState {
+        store.todayPondState
     }
 
     private var recentItems: [DayChartItem] {
@@ -133,10 +158,6 @@ struct PopoverView: View {
         return sevenDayTotal / recentItems.count
     }
 
-    private var sevenDayPeak: Int {
-        recentItems.map(\.count).max() ?? 0
-    }
-
     private var appItems: [AppRankItem] {
         switch appScope {
         case .today:
@@ -146,56 +167,50 @@ struct PopoverView: View {
         }
     }
 
-    // MARK: - Root Body
+    // MARK: - Root
 
     var body: some View {
         ZStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 12) {
-                if showSettings {
-                    settingsView
-                } else {
+                switch screen {
+                case .dashboard:
                     dashboardView
+                case .frogDex:
+                    frogDexView
+                case .settings:
+                    settingsView
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 14)
-            .padding(.bottom, 12)
+            .padding(14)
 
             if let toast = toastMessage {
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundColor(Color(red: 0.22, green: 0.86, blue: 0.56))
+                        .foregroundStyle(frogGreen)
                     Text(toast)
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(.white)
+                        .foregroundStyle(primaryInk)
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 6.5)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color(red: 0.10, green: 0.11, blue: 0.15).opacity(0.96))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .shadow(color: Color.black.opacity(0.30), radius: 10, x: 0, y: 4)
+                .padding(.vertical, 6)
+                .liquidGlassControl(in: Capsule(), isDark: isDark, interactive: false)
+                .shadow(color: Color.black.opacity(0.20), radius: 10, x: 0, y: 4)
                 .padding(.top, 10)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .frame(width: 344)
+        .foregroundStyle(primaryInk)
+        .frame(width: 332)
         .fixedSize(horizontal: true, vertical: true)
     }
 
     private func showToast(_ text: String) {
-        withAnimation(.easeOut(duration: 0.18)) {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
             toastMessage = text
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
-            withAnimation(.easeIn(duration: 0.2)) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            withAnimation(.easeOut(duration: 0.2)) {
                 if toastMessage == text {
                     toastMessage = nil
                 }
@@ -203,540 +218,548 @@ struct PopoverView: View {
         }
     }
 
-    // MARK: - Main Dashboard
+    // MARK: - Dashboard (Less is More)
 
     @ViewBuilder
     private var dashboardView: some View {
-        headerSection
+        heroStrip
 
         if !store.hasAccessibilityPermission {
             permissionBanner
         }
 
-        heroCard
+        frogPondCard
 
-        insightsCard
-
-        dashboardFooter
+        insightsSection
     }
 
-    // MARK: - Header
+    // MARK: - Top Hero Strip (Zero Redundant Chrome)
 
-    private var statusDotColor: Color {
-        if !store.hasAccessibilityPermission {
-            return Color.orange
+    private var heroMetaLine: Text {
+        let base = Text("中文 \(Self.formatNumber(store.todayStats.cjkChars))  ·  英文 \(Self.formatNumber(store.todayStats.englishWords))  ·  击键 \(Self.formatNumber(store.todayStats.keystrokes))")
+            .foregroundColor(secondaryInk)
+        if store.currentWPM > 0 {
+            return base
+                + Text("  ·  ").foregroundColor(tertiaryInk)
+                + Text("\(store.currentWPM)/分").foregroundColor(frogGreen).fontWeight(.semibold)
         }
-        return store.isPaused ? Color.orange : Color(red: 0.16, green: 0.80, blue: 0.48)
+        return base
     }
 
-    private var headerSection: some View {
-        HStack(alignment: .center, spacing: 10) {
-            // Signature mini app badge
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(theme.gradient(isDark: isDark))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.75)
-                    )
-                Text("字")
-                    .font(.system(size: 14.5, weight: .bold, design: .rounded))
-                    .foregroundColor(.white)
-            }
-            .frame(width: 28, height: 28)
-            .shadow(color: primaryAccent.opacity(isDark ? 0.34 : 0.22), radius: 4, x: 0, y: 1.5)
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text("每日字数统计")
-                        .font(.system(size: 13.5, weight: .semibold))
+    private var heroStrip: some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(Self.formatNumber(store.todayPrimaryCount))
+                        .font(.system(size: 42, weight: .bold, design: .rounded))
+                        .foregroundStyle(primaryInk)
+                        .monospacedDigit()
                         .lineLimit(1)
+                        .minimumScaleFactor(0.68)
 
-                    if store.currentStreakDays >= 2 {
-                        HStack(spacing: 2.5) {
-                            Image(systemName: "flame.fill")
-                                .font(.system(size: 9))
-                            Text("\(store.currentStreakDays)天")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .monospacedDigit()
-                        }
-                        .foregroundColor(Color(red: 0.96, green: 0.50, blue: 0.14))
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 1.5)
-                        .background(
-                            Capsule()
-                                .fill(Color(red: 0.98, green: 0.52, blue: 0.16).opacity(isDark ? 0.19 : 0.12))
-                        )
+                    Text(store.countMode.unitLabel)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(secondaryInk)
+
+                    if let pct = store.deltaVsYesterdayPercent {
+                        let sign = pct > 0 ? "+" : ""
+                        let tintColor = pct >= 0 ? frogGreen : secondaryInk
+                        Text("\(sign)\(pct)%")
+                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(tintColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule()
+                                    .fill(tintColor.opacity(isDark ? 0.17 : 0.12))
+                            )
+                            .offset(y: -2)
                     }
                 }
 
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(statusDotColor)
-                        .frame(width: 6, height: 6)
-
-                    Text(store.todayDisplayDateString)
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                }
+                heroMetaLine
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
 
             Spacer(minLength: 4)
 
-            HStack(spacing: 6) {
-                headerIconButton(
-                    systemName: "square.and.arrow.up",
-                    isActive: false,
-                    activeColor: primaryAccent,
-                    helpText: "复制今日战报卡片"
-                ) {
-                    if onShareCard() {
-                        showToast("已复制战报卡片到剪贴板")
+            AdaptiveGlassContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    glassIconButton(systemName: "square.and.arrow.up", helpText: "复制今日奶蛙战报") {
+                        if onShareCard() {
+                            showToast("已复制奶蛙战报")
+                        }
                     }
-                }
 
-                headerIconButton(
-                    systemName: store.isPaused ? "play.fill" : "pause.fill",
-                    isActive: store.isPaused,
-                    activeColor: .orange,
-                    helpText: store.isPaused ? "恢复统计" : "暂停统计"
-                ) {
-                    store.isPaused.toggle()
-                }
-
-                headerIconButton(
-                    systemName: "gearshape.fill",
-                    isActive: false,
-                    activeColor: primaryAccent,
-                    helpText: "偏好设置"
-                ) {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        showSettings = true
+                    glassIconButton(systemName: "gearshape", helpText: "设置") {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
+                            screen = .settings
+                        }
                     }
                 }
             }
+            .padding(.top, 2)
         }
+        .padding(.horizontal, 2)
     }
 
-    private func headerIconButton(
+    private func glassIconButton(
         systemName: String,
-        isActive: Bool,
-        activeColor: Color,
         helpText: String,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundColor(isActive ? activeColor : .secondary)
-                .frame(width: 26, height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                        .fill(isActive
-                              ? activeColor.opacity(isDark ? 0.22 : 0.14)
-                              : (isDark ? Color.white.opacity(0.075) : Color.black.opacity(0.045)))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                        .strokeBorder(
-                            isActive ? activeColor.opacity(0.42) : cardStroke,
-                            lineWidth: 0.75
-                        )
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(primaryInk.opacity(0.86))
+                .frame(width: 28, height: 28)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .liquidGlassControl(in: Circle(), isDark: isDark, interactive: true)
         .help(helpText)
     }
 
-    // MARK: - Permission Banner
+    // MARK: - Permission Banner (Compact Liquid Glass Orange)
 
     private var permissionBanner: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "hand.raised.fill")
-                    .foregroundColor(.orange)
-                    .font(.system(size: 13))
-                    .padding(.top, 1.5)
+        HStack(spacing: 9) {
+            Image(systemName: "hand.raised.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(warmOrange)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("需要开启辅助功能权限")
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-                    Text("用于跨应用统计每日输入字数，不会记录或上传任何具体文本内容。")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            Text("开启辅助功能权限以统计输入")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(primaryInk)
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
 
             Button {
                 onRequestAccessibility()
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "lock.open.fill")
-                        .font(.system(size: 10.5, weight: .semibold))
-                    Text("前往开启权限")
-                        .font(.system(size: 11.5, weight: .semibold))
-                }
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6.5)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.96, green: 0.56, blue: 0.14),
-                                    Color(red: 0.90, green: 0.43, blue: 0.08)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
+                Text("前往开启")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4.5)
+                    .background(
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color(red: 0.98, green: 0.56, blue: 0.14), Color(red: 0.90, green: 0.42, blue: 0.08)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
                             )
-                        )
-                )
-                .shadow(color: Color.orange.opacity(isDark ? 0.25 : 0.20), radius: 2, x: 0, y: 1)
+                    )
             }
             .buttonStyle(.plain)
         }
-        .padding(11)
-        .background(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(Color.orange.opacity(isDark ? 0.14 : 0.10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .strokeBorder(Color.orange.opacity(isDark ? 0.34 : 0.28), lineWidth: 0.75)
-                )
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .liquidSoftSurface(
+            cornerRadius: 14,
+            isDark: isDark,
+            tint: warmOrange.opacity(isDark ? 0.15 : 0.11)
         )
     }
 
-    // MARK: - Signature Hero Card
+    // MARK: - Centerpiece: 「合成大奶蛙」Liquid Glass Pond
 
-    private var heroCard: some View {
-        let goalProgress = store.dailyGoalProgress
-        let goalMet = store.isGoalAchieved
-        let emerald = Color(red: 0.14, green: 0.78, blue: 0.50)
+    private var frogPondCard: some View {
+        let pond = pondState
+        let unlockedCount = store.unlockedFrogTiers.count
 
-        return ZStack(alignment: .topTrailing) {
-            // Subtle ambient glow inside card
-            RadialGradient(
-                colors: [
-                    (goalMet ? emerald : primaryAccent).opacity(isDark ? 0.18 : 0.10),
-                    Color.clear
-                ],
-                center: .topTrailing,
-                startRadius: 4,
-                endRadius: 150
-            )
-            .allowsHitTesting(false)
-
-            VStack(alignment: .leading, spacing: 11) {
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 6) {
-                            Text("今日输入")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.secondary)
-
-                            heroStatusBadge
-                        }
-
-                        HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Text(Self.formatNumber(store.todayPrimaryCount))
-                                .font(.system(size: 38, weight: .bold, design: .rounded))
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.68)
-
-                            Text(store.countMode.unitLabel)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                        }
-
-                        heroRhythmCaption
+        return VStack(spacing: 0) {
+            // Top whisper bar inside pond
+            HStack(alignment: .center) {
+                if let top = pond.highestTier {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(top.badgeColor)
+                            .frame(width: 6, height: 6)
+                        Text(top.name)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(primaryInk)
+                        Text("Lv.\(top.rawValue)")
+                            .font(.system(size: 10, weight: .medium, design: .rounded))
+                            .foregroundStyle(secondaryInk)
                     }
+                } else {
+                    Text("奶蛙池")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(secondaryInk)
+                }
 
-                    Spacer(minLength: 4)
+                Spacer()
 
-                    // Luminous Circular Goal Ring
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.16)) {
-                            showSettings = true
-                        }
-                    } label: {
-                        ZStack {
-                            Circle()
-                                .stroke(isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.065), lineWidth: 6.5)
+                Button {
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
+                        screen = .frogDex
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text("图鉴 \(unlockedCount)/\(FrogTier.allCases.count)")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(secondaryInk)
+                            .monospacedDigit()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(secondaryInk)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .liquidGlassControl(in: Capsule(), isDark: isDark, interactive: true)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
 
-                            Circle()
-                                .trim(from: 0, to: CGFloat(min(1.0, max(0.0, goalProgress))))
-                                .stroke(
-                                    theme.ringGradient(isDark: isDark, goalAchieved: goalMet),
-                                    style: StrokeStyle(lineWidth: 6.5, lineCap: .round)
-                                )
-                                .rotationEffect(.degrees(-90))
-                                .shadow(
-                                    color: (goalMet ? emerald : primaryAccent).opacity(isDark ? 0.42 : 0.25),
-                                    radius: 4.5,
-                                    x: 0,
-                                    y: 0
-                                )
+            // Pond Stage (Soft-Clay Frogs)
+            ZStack(alignment: .top) {
+                if let quip = activeFrogQuip {
+                    Text(quip)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(primaryInk)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .liquidGlassControl(in: Capsule(), isDark: isDark, interactive: false)
+                        .offset(y: -7)
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
+                        .zIndex(10)
+                }
 
-                            VStack(spacing: 0.5) {
-                                if goalMet {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 9.5, weight: .bold))
-                                        .foregroundColor(emerald)
+                if pond.frogs.isEmpty {
+                    VStack(spacing: 6) {
+                        MilkFrogView(tier: .babyFrog, size: 48, isUnlocked: false)
+                        Text("静待第一只奶蛙冒头")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(secondaryInk)
+                    }
+                    .frame(height: 82)
+                    .frame(maxWidth: .infinity)
+                } else {
+                    let arranged = arrangeFrogsForStage(pond.frogs)
+                    HStack(alignment: .bottom, spacing: arranged.count >= 4 ? 4 : 10) {
+                        Spacer(minLength: 0)
+                        ForEach(arranged) { item in
+                            let displaySize = scaledPondSize(for: item.tier, totalCount: arranged.count)
+                            Button {
+                                triggerSquish(for: item)
+                            } label: {
+                                ZStack(alignment: .topTrailing) {
+                                    MilkFrogView(
+                                        tier: item.tier,
+                                        size: displaySize,
+                                        isUnlocked: true,
+                                        isSquished: squishedFrogID == item.id
+                                    )
+
+                                    if item.tier == .god && pond.kingOverflowCount > 0 {
+                                        Text("×\(pond.kingOverflowCount + 1)")
+                                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                            .foregroundStyle(Color.white)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(Capsule().fill(warmOrange))
+                                            .offset(x: 4, y: 2)
+                                    }
                                 }
-                                Text("\(Int((goalProgress * 100).rounded()))%")
-                                    .font(.system(size: goalMet ? 11.5 : 13, weight: .bold, design: .rounded))
-                                    .monospacedDigit()
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .help("\(item.tier.name)（Lv.\(item.tier.rawValue)）· 点击捏一捏")
                         }
-                        .frame(width: 64, height: 64)
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain)
-                    .help("每日目标：\(Self.formatNumber(store.dailyGoal)) \(store.countMode.unitLabel)（点击调整）")
-                }
-
-                Rectangle()
-                    .fill(hairlineDivider)
-                    .frame(height: 1)
-
-                HStack(spacing: 0) {
-                    metricCell(
-                        dotColor: primaryAccent,
-                        title: "中文",
-                        value: "\(Self.formatNumber(store.todayStats.cjkChars)) 字"
-                    )
-                    Rectangle()
-                        .fill(hairlineDivider)
-                        .frame(width: 1, height: 24)
-                    metricCell(
-                        dotColor: Color(red: 0.14, green: 0.72, blue: 0.68),
-                        title: "英文",
-                        value: "\(Self.formatNumber(store.todayStats.englishWords)) 词"
-                    )
-                    Rectangle()
-                        .fill(hairlineDivider)
-                        .frame(width: 1, height: 24)
-                    metricCell(
-                        dotColor: secondaryAccent,
-                        title: "击键",
-                        value: "\(Self.formatNumber(store.todayStats.keystrokes)) 次"
-                    )
+                    .frame(height: 82, alignment: .bottom)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 4)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 13)
+            .padding(.top, 2)
+
+            // Bottom next-merge progress strip
+            VStack(spacing: 5) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.065))
+
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [frogGold, frogGreen],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: max(4, geo.size.width * pond.unitProgressRatio))
+                    }
+                }
+                .frame(height: 3.5)
+
+                HStack {
+                    Text(pond.nextHintText)
+                        .font(.system(size: 10))
+                        .foregroundStyle(secondaryInk)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                    Spacer()
+                    Text("\(pond.progressInUnit)/\(FrogPondState.unitStep)")
+                        .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(tertiaryInk)
+                        .monospacedDigit()
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+            .padding(.bottom, 10)
         }
-        .background(cardFill)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(cardStroke, lineWidth: 0.75)
-        )
+        .background {
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        frogGreen.opacity(isDark ? 0.11 : 0.08),
+                        frogGold.opacity(isDark ? 0.06 : 0.05)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+
+                if !pond.frogs.isEmpty {
+                    Ellipse()
+                        .fill(frogGreen.opacity(isDark ? 0.10 : 0.08))
+                        .frame(width: 230, height: 30)
+                        .blur(radius: 14)
+                        .offset(y: 28)
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .liquidSoftSurface(cornerRadius: 20, isDark: isDark)
     }
 
-    @ViewBuilder
-    private var heroStatusBadge: some View {
-        let emerald = Color(red: 0.12, green: 0.74, blue: 0.45)
-        if store.isPaused {
-            Text("已暂停")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(.orange)
-                .padding(.horizontal, 6.5)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(Color.orange.opacity(isDark ? 0.20 : 0.13)))
-                .lineLimit(1)
-        } else if store.isGoalAchieved {
-            HStack(spacing: 3) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 8.5, weight: .semibold))
-                Text("目标达成")
-                    .font(.system(size: 10, weight: .semibold))
+    private func arrangeFrogsForStage(_ sortedDescending: [PondFrogInstance]) -> [PondFrogInstance] {
+        guard sortedDescending.count >= 3 else { return sortedDescending }
+        var arranged: [PondFrogInstance] = []
+        for (idx, item) in sortedDescending.enumerated() {
+            if idx == 0 {
+                arranged.append(item)
+            } else if idx % 2 == 1 {
+                arranged.append(item)
+            } else {
+                arranged.insert(item, at: 0)
             }
-            .foregroundColor(emerald)
-            .padding(.horizontal, 6.5)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(emerald.opacity(isDark ? 0.18 : 0.12)))
-            .lineLimit(1)
-        } else if let pct = store.deltaVsYesterdayPercent {
-            let isPositive = pct >= 0
-            let sign = pct > 0 ? "+" : ""
-            let badgeColor: Color = isPositive ? emerald : Color.secondary
-            Text("较昨日 \(sign)\(pct)%")
-                .font(.system(size: 10, weight: .medium))
-                .monospacedDigit()
-                .foregroundColor(badgeColor)
-                .padding(.horizontal, 6.5)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(badgeColor.opacity(isDark ? 0.17 : 0.11)))
-                .lineLimit(1)
+        }
+        return arranged
+    }
+
+    private func scaledPondSize(for tier: FrogTier, totalCount: Int) -> CGFloat {
+        let base = tier.pondDiameter
+        if totalCount >= 5 { return base * 0.80 }
+        if totalCount == 4 { return base * 0.88 }
+        return base
+    }
+
+    private func triggerSquish(for item: PondFrogInstance) {
+        squishedFrogID = item.id
+        let message = "\(item.tier.name)：\(item.tier.quip)"
+        withAnimation(.spring(response: 0.25, dampingFraction: 0.72)) {
+            activeFrogQuip = message
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            if squishedFrogID == item.id {
+                squishedFrogID = nil
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            withAnimation(.easeOut(duration: 0.2)) {
+                if activeFrogQuip == message {
+                    activeFrogQuip = nil
+                }
+            }
         }
     }
 
-    @ViewBuilder
-    private var heroRhythmCaption: some View {
-        if store.currentWPM > 0 {
-            HStack(spacing: 4) {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 9.5))
-                    .foregroundColor(primaryAccent)
-                Text("实时 \(store.currentWPM) \(store.countMode.unitLabel)/分 · 目标 \(Self.formatNumber(store.dailyGoal))")
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-            }
-        } else if let peak = store.todayPeakHour() {
-            HStack(spacing: 4) {
-                Image(systemName: "clock.fill")
-                    .font(.system(size: 9.5))
-                    .foregroundColor(.secondary.opacity(0.75))
-                Text("高峰 \(String(format: "%02d:00", peak.hour)) · \(Self.formatNumber(peak.count)) \(store.countMode.unitLabel)")
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-            }
-        } else {
-            Text("目标 \(Self.formatNumber(store.dailyGoal)) \(store.countMode.unitLabel) · \(store.countMode.descriptionText)")
-                .font(.system(size: 10.5))
-                .foregroundColor(.secondary.opacity(0.85))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-        }
-    }
+    // MARK: - Bottom Insights Section
 
-    private func metricCell(dotColor: Color, title: String, value: String) -> some View {
-        VStack(spacing: 3) {
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 5, height: 5)
-                Text(title)
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-            }
-
-            Text(value)
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.72)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 4)
-    }
-
-    // MARK: - Unified Insights Card
-
-    private var insightsCard: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            // Card Top Navigation
-            HStack(alignment: .center, spacing: 8) {
-                segmentedPill(
+    private var insightsSection: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .center) {
+                glassSegmentedControl(
                     options: InsightsTab.allCases,
                     selection: $insightsTab,
                     titleFor: { $0.displayName },
-                    width: 146,
-                    height: 24,
+                    width: 144,
+                    height: 26,
                     fontSize: 11
                 )
 
-                Spacer(minLength: 4)
+                Spacer(minLength: 6)
 
                 switch insightsTab {
                 case .apps:
-                    segmentedPill(
-                        options: AppScope.allCases,
-                        selection: $appScope,
-                        titleFor: { $0.displayName },
-                        width: 78,
-                        height: 22,
-                        fontSize: 10
-                    )
+                    subtleTextToggle(options: AppScope.allCases, selection: $appScope, titleFor: { $0.displayName })
                 case .trend:
-                    segmentedPill(
-                        options: TrendSubMode.allCases,
-                        selection: $trendSubMode,
-                        titleFor: { $0.displayName },
-                        width: 78,
-                        height: 22,
-                        fontSize: 10
-                    )
+                    subtleTextToggle(options: TrendSubMode.allCases, selection: $trendSubMode, titleFor: { $0.displayName })
                 case .hourly:
                     if let h = hoveredHour {
                         let hours = store.todayHourlyCounts()
                         let c = (h >= 0 && h < 24) ? hours[h] : 0
                         Text("\(String(format: "%02d:00", h)) · \(Self.formatNumber(c)) \(store.countMode.unitLabel)")
                             .font(.system(size: 10.5, weight: .medium))
-                            .foregroundColor(primaryAccent)
+                            .foregroundStyle(frogGreen)
                             .monospacedDigit()
-                            .lineLimit(1)
-                    } else {
-                        Text("活跃 \(store.todayActiveHoursCount()) 小时")
+                    } else if let peak = store.todayPeakHour() {
+                        Text("高峰 \(String(format: "%02d:00", peak.hour))")
                             .font(.system(size: 10.5))
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(secondaryInk)
                             .monospacedDigit()
-                            .lineLimit(1)
                     }
                 }
             }
 
-            switch insightsTab {
-            case .apps:
-                appsTabContent
-            case .trend:
-                if trendSubMode == .sevenDays {
-                    sevenDaysChartContent
-                } else {
-                    heatmapContent
+            Group {
+                switch insightsTab {
+                case .apps:
+                    appsContent
+                case .trend:
+                    if trendSubMode == .sevenDays {
+                        sevenDaysContent
+                    } else {
+                        heatmapContent
+                    }
+                case .hourly:
+                    hourlyContent
                 }
-            case .hourly:
-                hourlyRhythmContent
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
+            .liquidSoftSurface(cornerRadius: 18, isDark: isDark)
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(cardFill)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(cardStroke, lineWidth: 0.75)
-                )
-        )
     }
 
-    // MARK: - Insights Tab 1: Apps
+    private func subtleTextToggle<T: Hashable & Identifiable>(
+        options: [T],
+        selection: Binding<T>,
+        titleFor: @escaping (T) -> String
+    ) -> some View {
+        HStack(spacing: 2) {
+            ForEach(options) { opt in
+                let active = selection.wrappedValue == opt
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        selection.wrappedValue = opt
+                    }
+                } label: {
+                    Text(titleFor(opt))
+                        .font(.system(size: 10.5, weight: active ? .semibold : .regular))
+                        .foregroundStyle(active ? primaryInk : secondaryInk)
+                        .padding(.horizontal, 7.5)
+                        .padding(.vertical, 3.5)
+                        .background(
+                            Capsule()
+                                .fill(active ? (isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.07)) : Color.clear)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
 
-    private var appsTabContent: some View {
+    // MARK: - Insights: Apps
+
+    private var appsContent: some View {
         let items = appItems
         let visibleItems = showAllApps ? Array(items.prefix(8)) : Array(items.prefix(4))
         let maxAppCount = max(items.first?.count ?? 0, 1)
 
-        return VStack(spacing: 8) {
+        return VStack(spacing: 7) {
             if items.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "square.grid.2x2")
-                        .font(.system(size: 18))
-                        .foregroundColor(.secondary.opacity(0.5))
-                    Text("开始输入后将自动统计各应用字数")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
+                Text("开始输入后自动统计各应用字数")
+                    .font(.system(size: 11))
+                    .foregroundStyle(secondaryInk)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
             } else {
                 ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
-                    appRow(item: item, rank: index, maxCount: maxAppCount)
+                    let ratio = max(0.03, min(1.0, Double(item.count) / Double(maxAppCount)))
+                    let percentText = "\(Int((item.share * 100).rounded()))%"
+                    let isHovered = hoveredAppID == item.id
+
+                    HStack(alignment: .center, spacing: 9) {
+                        if let nsImage = AppIconCache.icon(forBundleID: item.bundleID) {
+                            Image(nsImage: nsImage)
+                                .resizable()
+                                .interpolation(.high)
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 20, height: 20)
+                                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                        } else {
+                            let initial = item.name.first.map { String($0).uppercased() } ?? "A"
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(frogGreen.opacity(isDark ? 0.22 : 0.14))
+                                Text(initial)
+                                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                    .foregroundStyle(frogGreen)
+                            }
+                            .frame(width: 20, height: 20)
+                        }
+
+                        VStack(alignment: .leading, spacing: 3.5) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(item.name)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(primaryInk)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+
+                                Spacer(minLength: 4)
+
+                                Text("\(Self.formatNumber(item.count)) \(store.countMode.unitLabel)")
+                                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(primaryInk)
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+
+                                Text(percentText)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(secondaryInk)
+                                    .monospacedDigit()
+                                    .frame(width: 30, alignment: .trailing)
+                            }
+
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.055))
+                                    Capsule()
+                                        .fill(appBarFill(rank: index))
+                                        .frame(width: max(4, geo.size.width * ratio))
+                                }
+                            }
+                            .frame(height: 4)
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 2)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(isHovered ? (isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.035)) : Color.clear)
+                    )
+                    .onHover { inside in
+                        hoveredAppID = inside ? item.id : (hoveredAppID == item.id ? nil : hoveredAppID)
+                    }
+                    .help("\(item.name)：中文 \(Self.formatNumber(item.cjkChars)) 字 · 英文 \(Self.formatNumber(item.englishWords)) 词")
                 }
 
                 if items.count > 4 {
@@ -746,12 +769,13 @@ struct PopoverView: View {
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Text(showAllApps ? "收起列表" : "展开其余 \(items.count - 4) 个应用")
+                            Text(showAllApps ? "收起" : "其余 \(items.count - 4) 个应用")
                                 .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(secondaryInk)
                             Image(systemName: showAllApps ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 9, weight: .semibold))
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(secondaryInk)
                         }
-                        .foregroundColor(.secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 2)
                         .contentShape(Rectangle())
@@ -762,120 +786,50 @@ struct PopoverView: View {
         }
     }
 
-    private func appRow(item: AppRankItem, rank: Int, maxCount: Int) -> some View {
-        let ratio = max(0.03, min(1.0, Double(item.count) / Double(max(1, maxCount))))
-        let percentText = "\(Int((item.share * 100).rounded()))%"
-        let isHovered = hoveredAppID == item.id
-
-        return HStack(alignment: .center, spacing: 9) {
-            appIconView(bundleID: item.bundleID, name: item.name, rank: rank)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(item.name)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-
-                    Spacer(minLength: 4)
-
-                    Text("\(Self.formatNumber(item.count)) \(store.countMode.unitLabel)")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-
-                    Text(percentText)
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .frame(width: 30, alignment: .trailing)
-                }
-
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.065))
-
-                        Capsule()
-                            .fill(theme.appRankFill(rank: rank, isDark: isDark))
-                            .frame(width: max(4, geo.size.width * ratio))
-                    }
-                }
-                .frame(height: 4.5)
-            }
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2.5)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(isHovered ? (isDark ? Color.white.opacity(0.05) : Color.black.opacity(0.035)) : Color.clear)
-        )
-        .onHover { inside in
-            hoveredAppID = inside ? item.id : (hoveredAppID == item.id ? nil : hoveredAppID)
-        }
-        .help("\(item.name)：中文 \(Self.formatNumber(item.cjkChars)) 字 · 英文 \(Self.formatNumber(item.englishWords)) 词 · 击键 \(Self.formatNumber(item.keystrokes)) 次")
-    }
-
-    @ViewBuilder
-    private func appIconView(bundleID: String, name: String, rank: Int) -> some View {
-        if let nsImage = AppIconCache.icon(forBundleID: bundleID) {
-            Image(nsImage: nsImage)
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 20, height: 20)
-                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-        } else {
-            let initial = name.first.map { String($0).uppercased() } ?? "A"
-            ZStack {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(primaryAccent.opacity(isDark ? 0.24 : 0.14))
-                Text(initial)
-                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                    .foregroundColor(primaryAccent)
-            }
-            .frame(width: 20, height: 20)
+    private func appBarFill(rank: Int) -> AnyShapeStyle {
+        switch rank {
+        case 0:
+            return AnyShapeStyle(LinearGradient(colors: [frogGreen, frogGold], startPoint: .leading, endPoint: .trailing))
+        case 1:
+            return AnyShapeStyle(frogGreen.opacity(0.72))
+        case 2:
+            return AnyShapeStyle(frogGold.opacity(0.70))
+        default:
+            return AnyShapeStyle(mutedBarFill)
         }
     }
 
-    // MARK: - Insights Tab 2A: 7-Day Bar Chart
+    // MARK: - Insights: 7-Day Bar Chart
 
-    private var sevenDaysChartContent: some View {
+    private var sevenDaysContent: some View {
         let items = recentItems
         let maxCount = max(items.map(\.count).max() ?? 0, 1)
-        let barAreaHeight: CGFloat = 68
+        let barAreaHeight: CGFloat = 60
         let avgRatio = CGFloat(sevenDayAverage) / CGFloat(maxCount)
 
-        return VStack(alignment: .leading, spacing: 9) {
+        return VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottom) {
                 if sevenDayAverage == 0 {
-                    VStack {
-                        Spacer()
-                        Text("开始输入后将显示近 7 天趋势")
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary.opacity(0.75))
-                            .padding(.bottom, 26)
-                        Spacer()
-                    }
-                    .frame(height: 110)
-                    .allowsHitTesting(false)
+                    Text("开始输入后显示近 7 天趋势")
+                        .font(.system(size: 11))
+                        .foregroundStyle(secondaryInk)
+                        .padding(.bottom, 34)
+                        .allowsHitTesting(false)
                 } else {
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
                         Path { path in
                             path.move(to: CGPoint(x: 0, y: 0.5))
-                            path.addLine(to: CGPoint(x: 290, y: 0.5))
+                            path.addLine(to: CGPoint(x: 280, y: 0.5))
                         }
                         .stroke(
-                            isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.12),
+                            isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.10),
                             style: StrokeStyle(lineWidth: 1, dash: [3, 3])
                         )
                         .frame(height: 1)
-                        .padding(.bottom, max(2, min(barAreaHeight - 2, avgRatio * barAreaHeight)) + 24)
+                        .padding(.bottom, max(2, min(barAreaHeight - 2, avgRatio * barAreaHeight)) + 23)
                     }
-                    .frame(height: 110)
+                    .frame(height: 100)
                     .allowsHitTesting(false)
                 }
 
@@ -888,36 +842,40 @@ struct PopoverView: View {
                         VStack(spacing: 0) {
                             Text(item.count > 0 ? Self.compactCount(item.count) : "")
                                 .font(.system(size: 9.5, weight: (item.isToday || isHovered) ? .semibold : .regular))
-                                .foregroundColor((item.isToday || isHovered) ? primaryAccent : .secondary)
+                                .foregroundStyle((item.isToday || isHovered) ? frogGreen : secondaryInk)
                                 .monospacedDigit()
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
-                                .frame(height: 14)
+                                .frame(height: 13)
 
                             Spacer(minLength: 4).frame(height: 4)
 
                             ZStack(alignment: .bottom) {
                                 Color.clear
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(barShapeStyle(isToday: item.isToday, isHovered: isHovered))
+                                    .fill(
+                                        item.isToday
+                                            ? AnyShapeStyle(LinearGradient(colors: [frogGreen, frogGold], startPoint: .top, endPoint: .bottom))
+                                            : AnyShapeStyle(isHovered ? frogGreen.opacity(0.65) : mutedBarFill)
+                                    )
                                     .frame(height: barHeight)
                             }
                             .frame(height: barAreaHeight)
 
-                            Spacer(minLength: 6).frame(height: 6)
+                            Spacer(minLength: 5).frame(height: 5)
 
                             Group {
                                 if item.isToday {
                                     Text(item.label)
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundColor(.white)
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(Color.white)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 1.5)
-                                        .background(Capsule().fill(primaryAccent))
+                                        .background(Capsule().fill(frogGreen))
                                 } else {
                                     Text(item.label)
-                                        .font(.system(size: 10.5, weight: isHovered ? .semibold : .regular))
-                                        .foregroundColor(isHovered ? .primary : .secondary)
+                                        .font(.system(size: 10, weight: isHovered ? .semibold : .regular))
+                                        .foregroundStyle(isHovered ? primaryInk : secondaryInk)
                                 }
                             }
                             .frame(height: 18)
@@ -931,47 +889,32 @@ struct PopoverView: View {
                 }
             }
 
-            Rectangle().fill(hairlineDivider).frame(height: 1)
+            Rectangle().fill(hairline).frame(height: 1)
 
             HStack {
-                if let hoveredKey = hoveredDayKey,
-                   let hoveredItem = items.first(where: { $0.dateKey == hoveredKey }) {
-                    Text("\(hoveredItem.fullDateLabel)：\(Self.formatNumber(hoveredItem.count)) \(store.countMode.unitLabel)")
+                if let key = hoveredDayKey, let found = items.first(where: { $0.dateKey == key }) {
+                    Text("\(found.fullDateLabel) · \(Self.formatNumber(found.count)) \(store.countMode.unitLabel)")
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(primaryAccent)
+                        .foregroundStyle(frogGreen)
                         .monospacedDigit()
                 } else {
-                    Text("合计 \(Self.formatNumber(sevenDayTotal))")
+                    Text("合计 \(Self.formatNumber(sevenDayTotal)) · 日均 \(Self.formatNumber(sevenDayAverage))")
                         .font(.system(size: 10.5))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(secondaryInk)
                         .monospacedDigit()
-                    Spacer()
-                    Text("日均 \(Self.formatNumber(sevenDayAverage))")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.secondary)
-                        .monospacedDigit()
-                    Spacer()
-                    Text("最高 \(Self.formatNumber(sevenDayPeak))")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                if store.currentStreakDays >= 2 {
+                    Text("连续 \(store.currentStreakDays) 天")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(frogGold)
                         .monospacedDigit()
                 }
             }
-            .lineLimit(1)
         }
     }
 
-    private func barShapeStyle(isToday: Bool, isHovered: Bool) -> AnyShapeStyle {
-        if isToday {
-            return AnyShapeStyle(theme.verticalBarGradient(isDark: isDark))
-        }
-        if isHovered {
-            return AnyShapeStyle(primaryAccent.opacity(0.68))
-        }
-        return AnyShapeStyle(mutedBarFill)
-    }
-
-    // MARK: - Insights Tab 2B: 5-Week GitHub-Style Heatmap
+    // MARK: - Insights: 5-Week Heatmap
 
     private var heatmapContent: some View {
         let rows = store.heatmapGrid(weeks: 5)
@@ -979,96 +922,99 @@ struct PopoverView: View {
         let activeDays = allItems.filter { !$0.isFuture && $0.count > 0 }.count
         let weekdayHeaders = ["一", "二", "三", "四", "五", "六", "日"]
 
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
                 ForEach(weekdayHeaders, id: \.self) { label in
                     Text(label)
                         .font(.system(size: 9.5, weight: .medium))
-                        .foregroundColor(.secondary.opacity(0.75))
+                        .foregroundStyle(secondaryInk)
                         .frame(maxWidth: .infinity)
                 }
             }
 
             VStack(spacing: 5) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         ForEach(row) { item in
                             let isHovered = hoveredHeatmapKey == item.dateKey
                             RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                                .fill(item.isFuture ? Color.clear : theme.heatmapColor(level: item.intensityLevel, isDark: isDark))
+                                .fill(item.isFuture ? Color.clear : heatmapTileColor(level: item.intensityLevel))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 4.5, style: .continuous)
                                         .strokeBorder(
                                             item.isToday
-                                                ? (isDark ? Color.white.opacity(0.85) : primaryAccent)
-                                                : (isHovered ? primaryAccent.opacity(0.75) : (item.isFuture ? hairlineDivider.opacity(0.5) : Color.clear)),
-                                            lineWidth: item.isToday ? 1.4 : 1.0
+                                                ? (isDark ? Color.white.opacity(0.90) : primaryInk.opacity(0.75))
+                                                : (isHovered ? frogGreen : (item.isFuture ? hairline.opacity(0.7) : Color.clear)),
+                                            lineWidth: item.isToday ? 1.3 : 0.9
                                         )
                                 )
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 18)
+                                .frame(height: 17)
                                 .contentShape(Rectangle())
                                 .onHover { inside in
                                     guard !item.isFuture else { return }
                                     hoveredHeatmapKey = inside ? item.dateKey : (hoveredHeatmapKey == item.dateKey ? nil : hoveredHeatmapKey)
                                 }
-                                .help(item.isFuture ? "" : "\(item.fullDateLabel)：\(Self.formatNumber(item.count)) \(store.countMode.unitLabel)")
                         }
                     }
                 }
             }
 
-            Rectangle().fill(hairlineDivider).frame(height: 1)
-                .padding(.top, 2)
+            Rectangle().fill(hairline).frame(height: 1).padding(.top, 2)
 
             HStack {
-                if let key = hoveredHeatmapKey,
-                   let found = allItems.first(where: { $0.dateKey == key }) {
+                if let key = hoveredHeatmapKey, let found = allItems.first(where: { $0.dateKey == key }) {
                     Text("\(found.fullDateLabel) · \(Self.formatNumber(found.count)) \(store.countMode.unitLabel)")
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(primaryAccent)
+                        .foregroundStyle(frogGreen)
                         .monospacedDigit()
                 } else {
-                    Text("近 5 周活跃 \(activeDays) 天 · 连续 \(store.currentStreakDays) 天")
+                    Text("近 5 周活跃 \(activeDays) 天")
                         .font(.system(size: 10.5))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(secondaryInk)
                         .monospacedDigit()
                 }
 
-                Spacer(minLength: 4)
+                Spacer()
 
                 HStack(spacing: 3) {
-                    Text("少")
-                        .font(.system(size: 9.5))
-                        .foregroundColor(.secondary.opacity(0.75))
+                    Text("少").font(.system(size: 9.5)).foregroundStyle(tertiaryInk)
                     ForEach(0..<5, id: \.self) { level in
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(theme.heatmapColor(level: level, isDark: isDark))
+                            .fill(heatmapTileColor(level: level))
                             .frame(width: 8, height: 8)
                     }
-                    Text("多")
-                        .font(.system(size: 9.5))
-                        .foregroundColor(.secondary.opacity(0.75))
+                    Text("多").font(.system(size: 9.5)).foregroundStyle(tertiaryInk)
                 }
             }
         }
     }
 
-    // MARK: - Insights Tab 3: 24-Hour Rhythm
+    private func heatmapTileColor(level: Int) -> Color {
+        switch level {
+        case 0: return isDark ? Color.white.opacity(0.075) : Color.black.opacity(0.055)
+        case 1: return frogGreen.opacity(isDark ? 0.30 : 0.25)
+        case 2: return frogGreen.opacity(isDark ? 0.54 : 0.48)
+        case 3: return frogGreen.opacity(isDark ? 0.80 : 0.75)
+        default: return frogGold
+        }
+    }
 
-    private var hourlyRhythmContent: some View {
+    // MARK: - Insights: 24-Hour Rhythm
+
+    private var hourlyContent: some View {
         let hours = store.todayHourlyCounts()
         let maxVal = max(hours.max() ?? 0, 1)
         let peak = store.todayPeakHour()
-        let barAreaHeight: CGFloat = 68
+        let barAreaHeight: CGFloat = 60
 
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 7) {
             ZStack {
                 if peak == nil {
-                    Text("今日开始输入后将绘制 24 小时节律")
+                    Text("今日输入后显示 24 小时节律")
                         .font(.system(size: 11))
-                        .foregroundColor(.secondary.opacity(0.75))
-                        .padding(.bottom, 10)
+                        .foregroundStyle(secondaryInk)
+                        .padding(.bottom, 8)
                         .allowsHitTesting(false)
                 }
 
@@ -1083,7 +1029,11 @@ struct PopoverView: View {
                         ZStack(alignment: .bottom) {
                             Color.clear
                             RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                .fill(hourlyBarFill(val: val, isPeak: isPeak, isHovered: isHovered))
+                                .fill(
+                                    (isPeak || isHovered)
+                                        ? AnyShapeStyle(LinearGradient(colors: [frogGold, frogGreen], startPoint: .top, endPoint: .bottom))
+                                        : AnyShapeStyle(val > 0 ? frogGreen.opacity(0.50) : mutedBarFill.opacity(0.65))
+                                )
                                 .frame(height: barH)
                         }
                         .frame(maxWidth: .infinity)
@@ -1092,7 +1042,6 @@ struct PopoverView: View {
                         .onHover { inside in
                             hoveredHour = inside ? hour : (hoveredHour == hour ? nil : hoveredHour)
                         }
-                        .help("\(String(format: "%02d:00", hour))–\(String(format: "%02d:00", (hour + 1) % 24))：\(Self.formatNumber(val)) \(store.countMode.unitLabel)")
                     }
                 }
             }
@@ -1109,405 +1058,310 @@ struct PopoverView: View {
                 Text("23")
             }
             .font(.system(size: 9.5))
-            .foregroundColor(.secondary.opacity(0.75))
+            .foregroundStyle(tertiaryInk)
             .monospacedDigit()
+        }
+    }
 
-            Rectangle().fill(hairlineDivider).frame(height: 1)
+    // MARK: - Subview: 软陶奶蛙图鉴 (Frog Dex)
 
-            HStack {
-                if let peak {
-                    HStack(spacing: 4) {
-                        Image(systemName: "waveform.path.ecg")
-                            .font(.system(size: 10))
-                            .foregroundColor(primaryAccent)
-                        Text("巅峰 \(String(format: "%02d:00", peak.hour))–\(String(format: "%02d:00", (peak.hour + 1) % 24)) · \(Self.formatNumber(peak.count)) \(store.countMode.unitLabel)")
-                            .font(.system(size: 10.5))
-                            .foregroundColor(.secondary)
-                            .monospacedDigit()
-                            .lineLimit(1)
+    private var frogDexView: some View {
+        let unlocked = store.unlockedFrogTiers
+        let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+
+        return VStack(alignment: .leading, spacing: 11) {
+            ZStack {
+                Text("奶家人图鉴")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(primaryInk)
+                    .frame(maxWidth: .infinity)
+
+                HStack {
+                    backButton {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
+                            screen = .dashboard
+                        }
                     }
-                } else {
-                    Text("尚未记录今日时段分布")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text("\(unlocked.count)/\(FrogTier.allCases.count)")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(secondaryInk)
+                        .monospacedDigit()
                 }
-                Spacer()
             }
-        }
-    }
 
-    private func hourlyBarFill(val: Int, isPeak: Bool, isHovered: Bool) -> AnyShapeStyle {
-        if isPeak || isHovered {
-            return AnyShapeStyle(theme.verticalBarGradient(isDark: isDark))
-        }
-        if val > 0 {
-            return AnyShapeStyle(primaryAccent.opacity(isDark ? 0.50 : 0.44))
-        }
-        return AnyShapeStyle(mutedBarFill.opacity(0.65))
-    }
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(FrogTier.allCases) { tier in
+                    let isUnlocked = unlocked.contains(tier.rawValue)
+                    let dexID = "dex-\(tier.rawValue)"
 
-    // MARK: - Dashboard Footer
+                    Button {
+                        guard isUnlocked else { return }
+                        squishedFrogID = dexID
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                            if squishedFrogID == dexID { squishedFrogID = nil }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            MilkFrogView(
+                                tier: tier,
+                                size: 42,
+                                isUnlocked: isUnlocked,
+                                isSquished: squishedFrogID == dexID
+                            )
 
-    private var dashboardFooter: some View {
-        HStack {
-            HStack(spacing: 4) {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 9))
-                Text("纯本地运行 · 不上传文本")
-                    .font(.system(size: 10.5))
-            }
-            .foregroundColor(.secondary.opacity(0.75))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(isUnlocked ? tier.name : "???")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(isUnlocked ? primaryInk : secondaryInk)
+                                    .lineLimit(1)
 
-            Spacer()
-
-            Button {
-                onQuit()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "power")
-                        .font(.system(size: 10))
-                    Text("退出")
-                        .font(.system(size: 11))
+                                Text("Lv.\(tier.rawValue) · \(tier.thresholdLabel)字")
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(secondaryInk)
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .liquidSoftSurface(
+                            cornerRadius: 13,
+                            isDark: isDark,
+                            tint: isUnlocked ? tier.badgeColor.opacity(isDark ? 0.10 : 0.06) : nil
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
-                .foregroundColor(.secondary)
             }
-            .buttonStyle(.plain)
+
+            Text("每敲满 50 字召唤 1 只小奶蛙，相同奶家人自动两两合并进化")
+                .font(.system(size: 10))
+                .foregroundStyle(secondaryInk)
+                .frame(maxWidth: .infinity, alignment: .center)
         }
-        .padding(.horizontal, 2)
     }
 
-    // MARK: - Preferences View
+    // MARK: - Subview: Minimal Settings
 
-    @ViewBuilder
     private var settingsView: some View {
-        // Settings Header (mathematically centered title)
-        ZStack {
-            Text("偏好设置")
-                .font(.system(size: 13.5, weight: .semibold))
-                .frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: 11) {
+            ZStack {
+                Text("设置")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(primaryInk)
+                    .frame(maxWidth: .infinity)
 
-            HStack {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        showSettings = false
-                        showResetConfirmation = false
+                HStack {
+                    backButton {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
+                            screen = .dashboard
+                            showResetConfirmation = false
+                        }
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("返回")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .foregroundColor(primaryAccent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(primaryAccent.opacity(isDark ? 0.15 : 0.10))
+                    Spacer()
+                }
+            }
+
+            // Group 1: Display & Counting
+            VStack(spacing: 0) {
+                HStack {
+                    Text("状态栏图标")
+                        .font(.system(size: 12))
+                        .foregroundStyle(primaryInk)
+                    Spacer()
+                    glassSegmentedControl(
+                        options: StatusBarStyle.allCases,
+                        selection: $store.statusBarStyle,
+                        titleFor: { $0.displayName },
+                        width: 146,
+                        height: 24,
+                        fontSize: 10.5
                     )
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-            }
-        }
-
-        // Card 1: Daily Goal & Appearance
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("每日目标")
-                        .font(.system(size: 12, weight: .medium))
-                    Spacer()
-                    HStack(spacing: 6) {
-                        stepperMiniButton(systemName: "minus") {
-                            store.dailyGoal = max(500, store.dailyGoal - 500)
-                        }
-                        Text("\(Self.formatNumber(store.dailyGoal)) \(store.countMode.unitLabel)")
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .frame(minWidth: 62)
-                        stepperMiniButton(systemName: "plus") {
-                            store.dailyGoal = min(50_000, store.dailyGoal + 500)
-                        }
-                    }
-                }
-
-                HStack(spacing: 6) {
-                    ForEach([1000, 2000, 3000, 5000], id: \.self) { preset in
-                        let selected = store.dailyGoal == preset
-                        Button {
-                            store.dailyGoal = preset
-                        } label: {
-                            Text(Self.compactCount(preset))
-                                .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
-                                .monospacedDigit()
-                                .foregroundColor(selected ? .white : .secondary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 4)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                                        .fill(selected ? AnyShapeStyle(theme.gradient(isDark: isDark)) : AnyShapeStyle(isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.05)))
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-
-            Rectangle().fill(hairlineDivider).frame(height: 1).padding(.leading, 12)
-
-            HStack {
-                Text("状态栏样式")
-                    .font(.system(size: 12))
-                Spacer()
-                segmentedPill(
-                    options: StatusBarStyle.allCases,
-                    selection: $store.statusBarStyle,
-                    titleFor: { $0.displayName },
-                    width: 152,
-                    height: 24,
-                    fontSize: 10.5
-                )
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-
-            Rectangle().fill(hairlineDivider).frame(height: 1).padding(.leading, 12)
-
-            HStack {
-                Text("主题配色")
-                    .font(.system(size: 12))
-                Spacer()
-                HStack(spacing: 8) {
-                    ForEach(AccentTheme.allCases) { item in
-                        let isSelected = store.accentTheme == item
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.16)) {
-                                store.accentTheme = item
-                            }
-                        } label: {
-                            ZStack {
-                                Circle()
-                                    .fill(item.swatchGradient)
-                                    .frame(width: 18, height: 18)
-                                    .overlay(
-                                        Circle()
-                                            .strokeBorder(
-                                                isDark ? Color.white.opacity(0.22) : Color.black.opacity(0.10),
-                                                lineWidth: 0.75
-                                            )
-                                    )
-                                if isSelected {
-                                    Circle()
-                                        .strokeBorder(isDark ? Color.white : Color.primary, lineWidth: 1.8)
-                                        .frame(width: 23, height: 23)
-                                }
-                            }
-                            .frame(width: 24, height: 24)
-                        }
-                        .buttonStyle(.plain)
-                        .help(item.displayName)
-                    }
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(cardFill)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .strokeBorder(cardStroke, lineWidth: 0.75)
-                )
-        )
-
-        // Card 2: Counting Rules
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("统计口径")
-                        .font(.system(size: 12))
-                    Text(store.countMode.descriptionText)
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                }
-                Spacer()
-                segmentedPill(
-                    options: CountMode.allCases,
-                    selection: $store.countMode,
-                    titleFor: { $0.displayName },
-                    width: 112,
-                    height: 24,
-                    fontSize: 11
-                )
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-
-            Rectangle().fill(hairlineDivider).frame(height: 1).padding(.leading, 12)
-
-            HStack {
-                Text("拼音估算")
-                    .font(.system(size: 12))
-                Spacer()
-                segmentedPill(
-                    options: PinyinMode.allCases,
-                    selection: $store.pinyinMode,
-                    titleFor: { $0.displayName },
-                    width: 112,
-                    height: 24,
-                    fontSize: 11
-                )
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(cardFill)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .strokeBorder(cardStroke, lineWidth: 0.75)
-                )
-        )
-
-        // Card 3: System & Data
-        VStack(spacing: 0) {
-            HStack {
-                Text("开机自动启动")
-                    .font(.system(size: 12))
-                Spacer()
-                Toggle("", isOn: Binding(
-                    get: { store.launchAtLogin },
-                    set: { store.toggleLaunchAtLogin($0) }
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-
-            Rectangle().fill(hairlineDivider).frame(height: 1).padding(.leading, 12)
-
-            Button {
-                onExportCSV()
-            } label: {
-                HStack {
-                    Image(systemName: "arrow.down.doc")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(primaryAccent)
-                    Text("导出历史数据 (CSV)")
-                        .font(.system(size: 12))
-                        .foregroundColor(.primary)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.secondary.opacity(0.6))
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
-                .contentShape(Rectangle())
+
+                Rectangle().fill(hairline).frame(height: 1).padding(.leading, 12)
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("统计口径")
+                            .font(.system(size: 12))
+                            .foregroundStyle(primaryInk)
+                        Text(store.countMode.descriptionText)
+                            .font(.system(size: 10))
+                            .foregroundStyle(secondaryInk)
+                    }
+                    Spacer()
+                    glassSegmentedControl(
+                        options: CountMode.allCases,
+                        selection: $store.countMode,
+                        titleFor: { $0.displayName },
+                        width: 108,
+                        height: 24,
+                        fontSize: 11
+                    )
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+
+                Rectangle().fill(hairline).frame(height: 1).padding(.leading, 12)
+
+                HStack {
+                    Text("拼音估算")
+                        .font(.system(size: 12))
+                        .foregroundStyle(primaryInk)
+                    Spacer()
+                    glassSegmentedControl(
+                        options: PinyinMode.allCases,
+                        selection: $store.pinyinMode,
+                        titleFor: { $0.displayName },
+                        width: 108,
+                        height: 24,
+                        fontSize: 11
+                    )
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+            }
+            .liquidSoftSurface(cornerRadius: 16, isDark: isDark)
+
+            // Group 2: System & Data
+            VStack(spacing: 0) {
+                HStack {
+                    Text("开机自动启动")
+                        .font(.system(size: 12))
+                        .foregroundStyle(primaryInk)
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { store.launchAtLogin },
+                        set: { store.toggleLaunchAtLogin($0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+
+                Rectangle().fill(hairline).frame(height: 1).padding(.leading, 12)
+
+                Button {
+                    onExportCSV()
+                } label: {
+                    HStack {
+                        Text("导出历史数据 (CSV)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(primaryInk)
+                        Spacer()
+                        Image(systemName: "arrow.down.doc")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(secondaryInk)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Rectangle().fill(hairline).frame(height: 1).padding(.leading, 12)
+
+                HStack(spacing: 6) {
+                    if showResetConfirmation {
+                        Text("确认清零今日？")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(secondaryInk)
+                        Spacer()
+                        Button {
+                            store.resetToday()
+                            showResetConfirmation = false
+                            showToast("已清零今日数据")
+                        } label: {
+                            Text("清零")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(Color.white)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3.5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(Color(red: 0.90, green: 0.28, blue: 0.28))
+                                )
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            showResetConfirmation = false
+                        } label: {
+                            Text("取消")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(secondaryInk)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3.5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.06))
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Button {
+                            showResetConfirmation = true
+                        } label: {
+                            HStack {
+                                Text("清零今日数据")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Color(red: 0.94, green: 0.36, blue: 0.36))
+                                Spacer()
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+            }
+            .liquidSoftSurface(cornerRadius: 16, isDark: isDark)
+
+            // Quit action button cleanly tucked in Settings
+            Button {
+                onQuit()
+            } label: {
+                Text("退出应用")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(secondaryInk)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 7.5)
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-
-            Rectangle().fill(hairlineDivider).frame(height: 1).padding(.leading, 12)
-
-            HStack(spacing: 6) {
-                if showResetConfirmation {
-                    Text("确认清零今日数据？")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                    Spacer()
-                    Button {
-                        store.resetToday()
-                        showResetConfirmation = false
-                        showToast("已清零今日数据")
-                    } label: {
-                        Text("清零")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 3.5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                                    .fill(Color(red: 0.90, green: 0.28, blue: 0.28))
-                            )
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        showResetConfirmation = false
-                    } label: {
-                        Text("取消")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 3.5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                                    .fill(isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.055))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                                    .strokeBorder(cardStroke, lineWidth: 0.75)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    Button {
-                        showResetConfirmation = true
-                    } label: {
-                        HStack {
-                            Image(systemName: "arrow.counterclockwise")
-                                .font(.system(size: 11))
-                                .foregroundColor(Color(red: 0.90, green: 0.34, blue: 0.34))
-                            Text("清零今日数据")
-                                .font(.system(size: 12))
-                                .foregroundColor(Color(red: 0.90, green: 0.34, blue: 0.34))
-                            Spacer()
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            .liquidGlassControl(in: Capsule(), isDark: isDark, interactive: true)
         }
-        .background(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(cardFill)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .strokeBorder(cardStroke, lineWidth: 0.75)
-                )
-        )
     }
 
-    private func stepperMiniButton(systemName: String, action: @escaping () -> Void) -> some View {
+    // MARK: - Shared Glass Controls
+
+    private func backButton(action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundColor(.primary)
-                .frame(width: 22, height: 22)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.06))
-                )
+            HStack(spacing: 3) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(primaryInk)
+                Text("返回")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(primaryInk)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .liquidGlassControl(in: Capsule(), isDark: isDark, interactive: true)
     }
 
-    // MARK: - Shared Segmented Control
-
-    private func segmentedPill<T: Hashable & Identifiable>(
+    private func glassSegmentedControl<T: Hashable & Identifiable>(
         options: [T],
         selection: Binding<T>,
         titleFor: @escaping (T) -> String,
@@ -1519,39 +1373,34 @@ struct PopoverView: View {
             ForEach(options) { option in
                 let isSelected = selection.wrappedValue == option
                 Button {
-                    withAnimation(.easeInOut(duration: 0.15)) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                         selection.wrappedValue = option
                     }
                 } label: {
                     Text(titleFor(option))
                         .font(.system(size: fontSize, weight: isSelected ? .semibold : .regular))
-                        .foregroundColor(isSelected ? .primary : .secondary)
+                        .foregroundStyle(isSelected ? primaryInk : secondaryInk)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(
-                            Group {
-                                if isSelected {
-                                    RoundedRectangle(cornerRadius: max(4.5, height * 0.25), style: .continuous)
-                                        .fill(isDark ? Color.white.opacity(0.16) : Color.white)
-                                        .shadow(
-                                            color: Color.black.opacity(isDark ? 0.25 : 0.08),
-                                            radius: 1.5,
-                                            x: 0,
-                                            y: 0.5
-                                        )
-                                }
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(isDark ? Color.white.opacity(0.20) : Color.white.opacity(0.92))
+                                    .shadow(
+                                        color: Color.black.opacity(isDark ? 0.24 : 0.08),
+                                        radius: 2,
+                                        x: 0,
+                                        y: 0.5
+                                    )
                             }
-                        )
-                        .contentShape(Rectangle())
+                        }
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(2)
+        .padding(2.5)
         .frame(width: width, height: height)
-        .background(
-            RoundedRectangle(cornerRadius: max(5.5, height * 0.31), style: .continuous)
-                .fill(isDark ? Color.white.opacity(0.065) : Color.black.opacity(0.055))
-        )
+        .liquidGlassControl(in: Capsule(), isDark: isDark, interactive: false)
     }
 
     // MARK: - Formatting

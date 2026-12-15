@@ -30,6 +30,36 @@ enum CountMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum StatusBarStyle: String, Codable, CaseIterable, Identifiable {
+    case frogAndCount
+    case iconAndCount
+    case minimal
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .frogAndCount: return "奶蛙"
+        case .iconAndCount: return "经典"
+        case .minimal: return "极简"
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        switch raw {
+        case "frogAndCount", "ringAndCount":
+            self = .frogAndCount
+        case "iconAndCount":
+            self = .iconAndCount
+        case "minimal":
+            self = .minimal
+        default:
+            self = .frogAndCount
+        }
+    }
+}
+
 struct AppWordStats: Codable, Equatable {
     var name: String
     var cjkChars: Int = 0
@@ -138,28 +168,25 @@ struct PersistedData: Codable {
     var days: [String: DayStats] = [:]
     var countMode: CountMode = .words
     var pinyinMode: PinyinMode = .quanpin
-    var dailyGoal: Int = 2000
-    var accentTheme: AccentTheme = .indigo
-    var statusBarStyle: StatusBarStyle = .ringAndCount
+    var statusBarStyle: StatusBarStyle = .frogAndCount
+    var unlockedFrogTiers: [Int] = []
 
     enum CodingKeys: String, CodingKey {
-        case days, countMode, pinyinMode, dailyGoal, accentTheme, statusBarStyle
+        case days, countMode, pinyinMode, statusBarStyle, unlockedFrogTiers
     }
 
     init(
         days: [String: DayStats] = [:],
         countMode: CountMode = .words,
         pinyinMode: PinyinMode = .quanpin,
-        dailyGoal: Int = 2000,
-        accentTheme: AccentTheme = .indigo,
-        statusBarStyle: StatusBarStyle = .ringAndCount
+        statusBarStyle: StatusBarStyle = .frogAndCount,
+        unlockedFrogTiers: [Int] = []
     ) {
         self.days = days
         self.countMode = countMode
         self.pinyinMode = pinyinMode
-        self.dailyGoal = dailyGoal
-        self.accentTheme = accentTheme
         self.statusBarStyle = statusBarStyle
+        self.unlockedFrogTiers = unlockedFrogTiers
     }
 
     init(from decoder: Decoder) throws {
@@ -167,9 +194,8 @@ struct PersistedData: Codable {
         days = try container.decodeIfPresent([String: DayStats].self, forKey: .days) ?? [:]
         countMode = try container.decodeIfPresent(CountMode.self, forKey: .countMode) ?? .words
         pinyinMode = try container.decodeIfPresent(PinyinMode.self, forKey: .pinyinMode) ?? .quanpin
-        dailyGoal = max(500, min(50_000, try container.decodeIfPresent(Int.self, forKey: .dailyGoal) ?? 2000))
-        accentTheme = try container.decodeIfPresent(AccentTheme.self, forKey: .accentTheme) ?? .indigo
-        statusBarStyle = try container.decodeIfPresent(StatusBarStyle.self, forKey: .statusBarStyle) ?? .ringAndCount
+        statusBarStyle = try container.decodeIfPresent(StatusBarStyle.self, forKey: .statusBarStyle) ?? .frogAndCount
+        unlockedFrogTiers = try container.decodeIfPresent([Int].self, forKey: .unlockedFrogTiers) ?? []
     }
 }
 
@@ -202,10 +228,12 @@ private struct SpeedSample {
 final class StatsStore: ObservableObject {
     @Published private(set) var todayStats: DayStats = DayStats()
     @Published private(set) var days: [String: DayStats] = [:]
+    @Published private(set) var unlockedFrogTiers: Set<Int> = []
     @Published var countMode: CountMode = .words {
         didSet {
             if countMode != oldValue {
                 recomputeCurrentWPM()
+                refreshUnlockedFrogsFromHistory()
                 markDirtyAndScheduleSave()
             }
         }
@@ -217,33 +245,13 @@ final class StatsStore: ObservableObject {
             }
         }
     }
-    @Published var dailyGoal: Int = 2000 {
-        didSet {
-            let clamped = max(500, min(50_000, dailyGoal))
-            if dailyGoal != clamped {
-                dailyGoal = clamped
-                return
-            }
-            if dailyGoal != oldValue {
-                markDirtyAndScheduleSave()
-            }
-        }
-    }
-    @Published var accentTheme: AccentTheme = .indigo {
-        didSet {
-            if accentTheme != oldValue {
-                markDirtyAndScheduleSave()
-            }
-        }
-    }
-    @Published var statusBarStyle: StatusBarStyle = .ringAndCount {
+    @Published var statusBarStyle: StatusBarStyle = .frogAndCount {
         didSet {
             if statusBarStyle != oldValue {
                 markDirtyAndScheduleSave()
             }
         }
     }
-    @Published var isPaused: Bool = false
     @Published var hasAccessibilityPermission: Bool = false
     @Published var launchAtLogin: Bool = false
     @Published private(set) var currentDateKey: String
@@ -315,6 +323,8 @@ final class StatsStore: ObservableObject {
             loadFromDisk()
         }
         self.todayStats = days[currentDateKey] ?? DayStats()
+        refreshUnlockedFrogsFromHistory()
+
         if let launchAgentURL {
             self.launchAtLogin = FileManager.default.fileExists(atPath: launchAgentURL.path)
         }
@@ -352,18 +362,14 @@ final class StatsStore: ObservableObject {
         }
     }
 
-    // MARK: - Derived Metrics
+    // MARK: - Derived Metrics & Frog Pond
 
     var todayPrimaryCount: Int {
         todayStats.count(for: countMode)
     }
 
-    var dailyGoalProgress: Double {
-        Double(todayPrimaryCount) / Double(max(1, dailyGoal))
-    }
-
-    var isGoalAchieved: Bool {
-        todayPrimaryCount >= dailyGoal
+    var todayPondState: FrogPondState {
+        FrogPondState.compute(wordCount: todayPrimaryCount)
     }
 
     var yesterdayPrimaryCount: Int {
@@ -391,7 +397,6 @@ final class StatsStore: ObservableObject {
         let todayKey = Self.keyFormatter.string(from: today)
         let todayCount = (days[todayKey] ?? DayStats()).count(for: countMode)
         if todayCount == 0 {
-            // If user hasn't typed yet today, preserve streak through yesterday.
             offset = 1
         }
 
@@ -446,6 +451,14 @@ final class StatsStore: ObservableObject {
         todayStats = days[newKey] ?? DayStats()
     }
 
+    private func refreshUnlockedFrogsFromHistory() {
+        let maxHistorical = days.values.map { $0.count(for: countMode) }.max() ?? 0
+        let earned = FrogPondState.unlockedTiers(forPeakWordCount: maxHistorical)
+        if !earned.isSubset(of: unlockedFrogTiers) {
+            unlockedFrogTiers.formUnion(earned)
+        }
+    }
+
     // MARK: - Recording
 
     func record(
@@ -497,6 +510,12 @@ final class StatsStore: ObservableObject {
 
         days[currentDateKey] = stats
         todayStats = stats
+
+        let newlyEarned = FrogPondState.unlockedTiers(forPeakWordCount: stats.count(for: countMode))
+        if !newlyEarned.isSubset(of: unlockedFrogTiers) {
+            unlockedFrogTiers.formUnion(newlyEarned)
+        }
+
         markDirtyAndScheduleSave()
     }
 
@@ -626,15 +645,13 @@ final class StatsStore: ObservableObject {
         return items
     }
 
-    /// Returns a `weeks` x 7 grid aligned Monday (column 0) through Sunday (column 6),
-    /// with the last row being the current calendar week.
+    /// Returns a `weeks` x 7 grid aligned Monday (column 0) through Sunday (column 6).
     func heatmapGrid(weeks: Int = 5) -> [[HeatmapDayItem]] {
         ensureTodayKeyIsCurrent()
         var calendar = Calendar(identifier: .gregorian)
-        calendar.firstWeekday = 2 // Monday
+        calendar.firstWeekday = 2
         let today = calendar.startOfDay(for: nowProvider())
 
-        // weekday: Sunday=1, Monday=2, ..., Saturday=7 -> Mon-based index 0...6
         let rawWeekday = calendar.component(.weekday, from: today)
         let mondayBasedIndex = (rawWeekday + 5) % 7
         guard let currentMonday = calendar.date(byAdding: .day, value: -mondayBasedIndex, to: today),
@@ -642,11 +659,11 @@ final class StatsStore: ObservableObject {
             return []
         }
 
-        let referencePeak = max(dailyGoal, 500)
-        var rows: [[HeatmapDayItem]] = []
-
+        // First collect raw counts to normalize intensity organically without fake daily goals.
+        var rawGrid: [[(key: String, fullLabel: String, count: Int, isToday: Bool, isFuture: Bool)]] = []
+        var maxInGrid = 0
         for rowIdx in 0..<weeks {
-            var row: [HeatmapDayItem] = []
+            var row: [(String, String, Int, Bool, Bool)] = []
             for colIdx in 0..<7 {
                 let dayOffset = rowIdx * 7 + colIdx
                 guard let date = calendar.date(byAdding: .day, value: dayOffset, to: gridStart) else { continue }
@@ -654,48 +671,55 @@ final class StatsStore: ObservableObject {
                 let isFuture = date > today
                 let isToday = calendar.isDate(date, inSameDayAs: today)
                 let count = isFuture ? 0 : (days[key] ?? DayStats()).count(for: countMode)
+                if count > maxInGrid { maxInGrid = count }
+                row.append((key, Self.fullDayFormatter.string(from: date), count, isToday, isFuture))
+            }
+            rawGrid.append(row)
+        }
+
+        let referencePeak = max(maxInGrid, 400)
+        return rawGrid.map { row in
+            row.map { cell in
                 let level: Int
-                if count <= 0 || isFuture {
+                if cell.count <= 0 || cell.isFuture {
                     level = 0
                 } else {
-                    let ratio = Double(count) / Double(referencePeak)
-                    if ratio >= 1.0 {
+                    let ratio = Double(cell.count) / Double(referencePeak)
+                    if ratio >= 0.80 {
                         level = 4
-                    } else if ratio >= 0.60 {
+                    } else if ratio >= 0.50 {
                         level = 3
-                    } else if ratio >= 0.25 {
+                    } else if ratio >= 0.22 {
                         level = 2
                     } else {
                         level = 1
                     }
                 }
-                row.append(
-                    HeatmapDayItem(
-                        dateKey: key,
-                        fullDateLabel: Self.fullDayFormatter.string(from: date),
-                        count: count,
-                        intensityLevel: level,
-                        isToday: isToday,
-                        isFuture: isFuture
-                    )
+                return HeatmapDayItem(
+                    dateKey: cell.key,
+                    fullDateLabel: cell.fullLabel,
+                    count: cell.count,
+                    intensityLevel: level,
+                    isToday: cell.isToday,
+                    isFuture: cell.isFuture
                 )
             }
-            rows.append(row)
         }
-        return rows
     }
 
     func exportCSV() -> String {
         ensureTodayKeyIsCurrent()
-        var lines: [String] = ["日期,字数,字符数,中文汉字,英文单词,击键次数,主要应用"]
+        var lines: [String] = ["日期,字数,字符数,中文汉字,英文单词,击键次数,最高奶蛙,主要应用"]
         let sortedKeys = days.keys.sorted()
         for key in sortedKeys {
             guard let stats = days[key] else { continue }
+            let words = stats.count(for: .words)
+            let frogName = FrogPondState.compute(wordCount: words).highestTier?.name ?? ""
             let topApp = stats.apps.values
                 .sorted { $0.count(for: .words) > $1.count(for: .words) }
                 .first?.name ?? ""
             let escapedApp = "\"\(topApp.replacingOccurrences(of: "\"", with: "\"\""))\""
-            lines.append("\(key),\(stats.count(for: .words)),\(stats.count(for: .characters)),\(stats.cjkChars),\(stats.englishWords),\(stats.keystrokes),\(escapedApp)")
+            lines.append("\(key),\(words),\(stats.count(for: .characters)),\(stats.cjkChars),\(stats.englishWords),\(stats.keystrokes),\(frogName),\(escapedApp)")
         }
         return lines.joined(separator: "\n") + "\n"
     }
@@ -765,9 +789,8 @@ final class StatsStore: ObservableObject {
             self.days = decoded.days
             self.countMode = decoded.countMode
             self.pinyinMode = decoded.pinyinMode
-            self.dailyGoal = decoded.dailyGoal
-            self.accentTheme = decoded.accentTheme
             self.statusBarStyle = decoded.statusBarStyle
+            self.unlockedFrogTiers = Set(decoded.unlockedFrogTiers)
         } catch {
             // Ignore corrupted/missing storage on boot and keep defaults.
         }
@@ -778,9 +801,8 @@ final class StatsStore: ObservableObject {
             days: days,
             countMode: countMode,
             pinyinMode: pinyinMode,
-            dailyGoal: dailyGoal,
-            accentTheme: accentTheme,
-            statusBarStyle: statusBarStyle
+            statusBarStyle: statusBarStyle,
+            unlockedFrogTiers: unlockedFrogTiers.sorted()
         )
         do {
             let dir = storageURL.deletingLastPathComponent()

@@ -202,7 +202,6 @@ final class InputTracker {
     }
 
     private func handleLeftMouseDown() {
-        guard !statsStore.isPaused else { return }
         let appInfo = currentFrontmostApp()
         if !pinyinBuffer.isEmpty {
             scheduleCommitEvaluation(commitKeyWasReturn: false, trailingPunctuation: nil, appInfo: appInfo)
@@ -218,7 +217,6 @@ final class InputTracker {
         isAutoRepeat: Bool,
         unicodeString: String
     ) {
-        guard !statsStore.isPaused else { return }
         guard !isAutoRepeat else { return }
 
         let appInfo = currentFrontmostApp()
