@@ -413,12 +413,18 @@ enum ShareCardRenderer {
             backing: .buffered,
             defer: false
         )
+        window.isReleasedWhenClosed = false
         window.appearance = appearance
         window.isOpaque = false
         window.backgroundColor = .clear
         window.contentView = container
         window.layoutIfNeeded()
         container.layoutSubtreeIfNeeded()
+
+        defer {
+            window.orderOut(nil)
+            window.contentView = nil
+        }
 
         let scale = 2
         guard let rep = NSBitmapImageRep(
@@ -433,12 +439,10 @@ enum ShareCardRenderer {
             bytesPerRow: 0,
             bitsPerPixel: 0
         ) else {
-            window.close()
             return nil
         }
         rep.size = fitting
         container.cacheDisplay(in: container.bounds, to: rep)
-        window.close()
 
         return rep.representation(using: .png, properties: [:])
     }

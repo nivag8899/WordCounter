@@ -191,12 +191,18 @@ func renderPopover(
         backing: .buffered,
         defer: false
     )
+    window.isReleasedWhenClosed = false
     window.appearance = appearance
     window.isOpaque = false
     window.backgroundColor = .clear
     window.contentView = container
     window.layoutIfNeeded()
     container.layoutSubtreeIfNeeded()
+
+    defer {
+        window.orderOut(nil)
+        window.contentView = nil
+    }
 
     let scale = 2
     guard let rep = NSBitmapImageRep(
@@ -220,7 +226,6 @@ func renderPopover(
         throw NSError(domain: "PreviewRender", code: 2)
     }
     try pngData.write(to: URL(fileURLWithPath: outputPath))
-    window.close()
 }
 
 @main
