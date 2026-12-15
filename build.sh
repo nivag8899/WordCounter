@@ -18,10 +18,12 @@ iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
 
 echo "==> Compiling WordCounter..."
 swiftc -O -swift-version 5 -target arm64-apple-macosx13.0 \
+  "$ROOT_DIR/Sources/Theme.swift" \
   "$ROOT_DIR/Sources/PinyinEstimator.swift" \
   "$ROOT_DIR/Sources/TextDeltaAnalyzer.swift" \
   "$ROOT_DIR/Sources/StatsStore.swift" \
   "$ROOT_DIR/Sources/InputTracker.swift" \
+  "$ROOT_DIR/Sources/ShareCardView.swift" \
   "$ROOT_DIR/Sources/PopoverView.swift" \
   "$ROOT_DIR/Sources/AppDelegate.swift" \
   "$ROOT_DIR/Sources/main.swift" \
@@ -30,6 +32,7 @@ swiftc -O -swift-version 5 -target arm64-apple-macosx13.0 \
   -framework Carbon \
   -framework ApplicationServices \
   -framework Foundation \
+  -framework UniformTypeIdentifiers \
   -o "$MACOS_DIR/WordCounter"
 
 cp "$ROOT_DIR/Resources/Info.plist" "$CONTENTS_DIR/Info.plist"

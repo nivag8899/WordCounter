@@ -25,10 +25,12 @@ swift "$ROOT_DIR/Scripts/make_icon.swift" "$ICONSET_DIR"
 iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
 
 SWIFT_SOURCES=(
+  "$ROOT_DIR/Sources/Theme.swift"
   "$ROOT_DIR/Sources/PinyinEstimator.swift"
   "$ROOT_DIR/Sources/TextDeltaAnalyzer.swift"
   "$ROOT_DIR/Sources/StatsStore.swift"
   "$ROOT_DIR/Sources/InputTracker.swift"
+  "$ROOT_DIR/Sources/ShareCardView.swift"
   "$ROOT_DIR/Sources/PopoverView.swift"
   "$ROOT_DIR/Sources/AppDelegate.swift"
   "$ROOT_DIR/Sources/main.swift"
@@ -40,6 +42,7 @@ FRAMEWORKS=(
   -framework Carbon
   -framework ApplicationServices
   -framework Foundation
+  -framework UniformTypeIdentifiers
 )
 
 echo "==> Compiling arm64 slice..."

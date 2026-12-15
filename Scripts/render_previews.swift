@@ -4,14 +4,18 @@ import Foundation
 
 @MainActor
 func makeMockStore(
-    counts: [Int],
+    counts35: [Int],
     now: Date,
     countMode: CountMode = .words,
     pinyinMode: PinyinMode = .quanpin,
+    dailyGoal: Int = 2000,
+    accentTheme: AccentTheme = .indigo,
+    statusBarStyle: StatusBarStyle = .ringAndCount,
     isPaused: Bool = false,
     hasPermission: Bool = true,
     largeAppsStressTest: Bool = false,
-    extraApps: Bool = false
+    extraApps: Bool = false,
+    liveWPM: Int = 0
 ) -> StatsStore {
     let df = DateFormatter()
     df.calendar = Calendar(identifier: .gregorian)
@@ -23,9 +27,8 @@ func makeMockStore(
     let today = cal.startOfDay(for: now)
 
     var days: [String: DayStats] = [:]
-    // counts[0] = 6 days ago ... counts[6] = today
-    for (idx, total) in counts.enumerated() {
-        let offset = (counts.count - 1) - idx
+    for (idx, total) in counts35.enumerated() {
+        let offset = (counts35.count - 1) - idx
         if let date = cal.date(byAdding: .day, value: -offset, to: today) {
             let key = df.string(from: date)
             let cjk = Int(Double(total) * 0.78)
@@ -33,6 +36,22 @@ func makeMockStore(
             let engChars = engWords * 5
             let other = max(0, total / 15)
             let keys = Int(Double(total) * 2.65)
+
+            var hourlyW = Array(repeating: 0, count: 24)
+            var hourlyC = Array(repeating: 0, count: 24)
+            if total > 0 {
+                // Realistic workday writing curve peaking around 10am, 14pm, 20pm
+                let weights: [(Int, Double)] = [
+                    (9, 0.08), (10, 0.14), (11, 0.11), (13, 0.06),
+                    (14, 0.21), (15, 0.13), (16, 0.09), (17, 0.05),
+                    (19, 0.04), (20, 0.06), (21, 0.03)
+                ]
+                let charTotal = cjk + engChars + other
+                for (h, w) in weights {
+                    hourlyW[h] = Int(Double(total) * w)
+                    hourlyC[h] = Int(Double(charTotal) * w)
+                }
+            }
 
             var apps: [String: AppWordStats] = [:]
             if total > 0 {
@@ -89,7 +108,9 @@ func makeMockStore(
                 englishChars: engChars,
                 otherChars: other,
                 keystrokes: keys,
-                apps: apps
+                apps: apps,
+                hourlyWords: hourlyW,
+                hourlyChars: hourlyC
             )
         }
     }
@@ -104,8 +125,12 @@ func makeMockStore(
     )
     store.countMode = countMode
     store.pinyinMode = pinyinMode
+    store.dailyGoal = dailyGoal
+    store.accentTheme = accentTheme
+    store.statusBarStyle = statusBarStyle
     store.isPaused = isPaused
     store.hasAccessibilityPermission = hasPermission
+    store.currentWPM = liveWPM
     return store
 }
 
@@ -126,11 +151,11 @@ func renderPopover(
     backdrop.blendingMode = .withinWindow
     backdrop.state = .active
     backdrop.wantsLayer = true
-    backdrop.layer?.cornerRadius = 14
+    backdrop.layer?.cornerRadius = 16
     backdrop.layer?.masksToBounds = true
     backdrop.layer?.backgroundColor = (isDark
-        ? NSColor(calibratedRed: 0.125, green: 0.130, blue: 0.155, alpha: 1.0)
-        : NSColor(calibratedRed: 0.945, green: 0.950, blue: 0.968, alpha: 1.0)
+        ? NSColor(calibratedRed: 0.115, green: 0.120, blue: 0.145, alpha: 1.0)
+        : NSColor(calibratedRed: 0.945, green: 0.952, blue: 0.972, alpha: 1.0)
     ).cgColor
     backdrop.layer?.borderColor = (isDark
         ? NSColor.white.withAlphaComponent(0.14)
@@ -144,15 +169,15 @@ func renderPopover(
 
     let fitting = hosted.fittingSize
     print("Preview \(URL(fileURLWithPath: outputPath).lastPathComponent): fittingSize = \(fitting.width) x \(fitting.height)")
-    assert(abs(fitting.width - 328.0) < 1.0, "Expected width 328, got \(fitting.width)")
+    assert(abs(fitting.width - 344.0) < 1.0, "Expected width 344, got \(fitting.width)")
 
-    let padding: CGFloat = 16
+    let padding: CGFloat = 18
     let totalSize = NSSize(width: fitting.width + padding * 2, height: fitting.height + padding * 2)
 
     container.frame = NSRect(origin: .zero, size: totalSize)
     container.layer?.backgroundColor = (isDark
-        ? NSColor(calibratedRed: 0.08, green: 0.085, blue: 0.10, alpha: 1.0)
-        : NSColor(calibratedRed: 0.86, green: 0.88, blue: 0.92, alpha: 1.0)
+        ? NSColor(calibratedRed: 0.065, green: 0.070, blue: 0.088, alpha: 1.0)
+        : NSColor(calibratedRed: 0.85, green: 0.875, blue: 0.92, alpha: 1.0)
     ).cgColor
 
     backdrop.frame = NSRect(x: padding, y: padding, width: fitting.width, height: fitting.height)
@@ -174,13 +199,10 @@ func renderPopover(
     container.layoutSubtreeIfNeeded()
 
     let scale = 2
-    let pxWidth = Int(totalSize.width) * scale
-    let pxHeight = Int(totalSize.height) * scale
-
     guard let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil,
-        pixelsWide: pxWidth,
-        pixelsHigh: pxHeight,
+        pixelsWide: Int(totalSize.width) * scale,
+        pixelsHigh: Int(totalSize.height) * scale,
         bitsPerSample: 8,
         samplesPerPixel: 4,
         hasAlpha: true,
@@ -192,7 +214,6 @@ func renderPopover(
         throw NSError(domain: "PreviewRender", code: 1)
     }
     rep.size = totalSize
-
     container.cacheDisplay(in: container.bounds, to: rep)
 
     guard let pngData = rep.representation(using: .png, properties: [:]) else {
@@ -220,65 +241,123 @@ struct PreviewGenerator {
         df.dateFormat = "yyyy-MM-dd"
         let threeDaysAgoKey = df.string(from: cal.date(byAdding: .day, value: -3, to: cal.startOfDay(for: now))!)
 
-        // 1. Normal Light (with extra apps collapsed)
-        let store1 = makeMockStore(counts: [1120, 2340, 890, 1840, 1450, 1920, 2486], now: now, extraApps: true)
+        // Realistic 35-day history ending on a 6-day streak
+        let rich35: [Int] = [
+            820, 1450, 2100, 0, 1680, 2400, 950,
+            1900, 2250, 1100, 2600, 1780, 0, 620,
+            2340, 1890, 2150, 1420, 2810, 1340, 0,
+            1560, 2480, 1920, 740, 2100, 1650, 0,
+            1120, 2340, 890, 1840, 1450, 1920, 2486
+        ]
+
+        // 1. Dashboard Light - Apps tab (83% toward 3,000 goal)
+        let store1 = makeMockStore(counts35: rich35, now: now, dailyGoal: 3000, accentTheme: .indigo, extraApps: true)
         try renderPopover(
             view: PopoverView(store: store1, onRequestAccessibility: {}, onQuit: {}),
             isDark: false,
-            to: "\(outDir)/01_normal_light.png"
+            to: "\(outDir)/01_dashboard_light_apps.png"
         )
 
-        // 2. Normal Dark (with 7-day app breakdown & expanded view)
-        let store2 = makeMockStore(counts: [1120, 2340, 890, 1840, 1450, 1920, 2486], now: now, extraApps: true)
+        // 2. Dashboard Dark - Apps tab (124% Goal Achieved!)
+        let store2 = makeMockStore(counts35: rich35, now: now, dailyGoal: 2000, accentTheme: .indigo, extraApps: true)
         try renderPopover(
-            view: PopoverView(store: store2, onRequestAccessibility: {}, onQuit: {}, initialAppScope: .week, initialShowAllApps: true),
+            view: PopoverView(store: store2, onRequestAccessibility: {}, onQuit: {}),
             isDark: true,
-            to: "\(outDir)/02_normal_dark.png"
+            to: "\(outDir)/02_dashboard_dark_apps.png"
         )
 
-        // 3. Permission Light
-        let store3 = makeMockStore(counts: [0, 0, 0, 0, 0, 0, 0], now: now, hasPermission: false)
+        // 3. Dashboard Dark - Trend 7-Day Bar Chart (with hover)
+        let store3 = makeMockStore(counts35: rich35, now: now, dailyGoal: 2000, accentTheme: .indigo)
         try renderPopover(
-            view: PopoverView(store: store3, onRequestAccessibility: {}, onQuit: {}),
-            isDark: false,
-            to: "\(outDir)/03_permission_light.png"
-        )
-
-        // 4. Large Numbers + Long App Name Stress Test Dark
-        let store4 = makeMockStore(
-            counts: [42100, 98300, 152000, 64800, 88200, 110400, 128450],
-            now: now,
-            countMode: .characters,
-            largeAppsStressTest: true
-        )
-        try renderPopover(
-            view: PopoverView(store: store4, onRequestAccessibility: {}, onQuit: {}),
+            view: PopoverView(
+                store: store3,
+                onRequestAccessibility: {},
+                onQuit: {},
+                initialInsightsTab: .trend,
+                initialTrendSubMode: .sevenDays,
+                initialHoveredDayKey: threeDaysAgoKey
+            ),
             isDark: true,
-            to: "\(outDir)/04_large_numbers_dark.png"
+            to: "\(outDir)/03_dashboard_dark_trend.png"
         )
 
-        // 5. Paused Empty Light
-        let store5 = makeMockStore(counts: [0, 0, 0, 0, 0, 0, 0], now: now, isPaused: true)
+        // 4. Dashboard Dark - Trend 5-Week Heatmap
+        let store4 = makeMockStore(counts35: rich35, now: now, dailyGoal: 2000, accentTheme: .indigo)
         try renderPopover(
-            view: PopoverView(store: store5, onRequestAccessibility: {}, onQuit: {}),
-            isDark: false,
-            to: "\(outDir)/05_paused_empty_light.png"
+            view: PopoverView(
+                store: store4,
+                onRequestAccessibility: {},
+                onQuit: {},
+                initialInsightsTab: .trend,
+                initialTrendSubMode: .heatmap
+            ),
+            isDark: true,
+            to: "\(outDir)/04_dashboard_dark_heatmap.png"
         )
 
-        // 6. Reset confirmation & hovered day Dark
-        let store6 = makeMockStore(counts: [1120, 2340, 890, 1840, 1450, 1920, 2486], now: now)
+        // 5. Dashboard Light - Hourly 24h Rhythm + Sunset Theme
+        let store5 = makeMockStore(counts35: rich35, now: now, dailyGoal: 2500, accentTheme: .sunset)
+        try renderPopover(
+            view: PopoverView(
+                store: store5,
+                onRequestAccessibility: {},
+                onQuit: {},
+                initialInsightsTab: .hourly,
+                initialHoveredHour: 14
+            ),
+            isDark: false,
+            to: "\(outDir)/05_dashboard_light_hourly.png"
+        )
+
+        // 6. Settings Panel Dark (with inline reset confirmation)
+        let store6 = makeMockStore(counts35: rich35, now: now, dailyGoal: 2000, accentTheme: .indigo)
         try renderPopover(
             view: PopoverView(
                 store: store6,
                 onRequestAccessibility: {},
                 onQuit: {},
-                initialShowResetConfirmation: true,
-                initialHoveredDayKey: threeDaysAgoKey
+                initialShowSettings: true,
+                initialShowResetConfirmation: true
             ),
             isDark: true,
-            to: "\(outDir)/06_reset_hover_dark.png"
+            to: "\(outDir)/06_settings_dark.png"
         )
 
-        print("Rendered 6 previews to \(outDir)")
+        // 7. Large Numbers + Long App Name + Live WPM + Emerald Theme Stress Test
+        let huge35 = Array(repeating: 68000, count: 28) + [42100, 98300, 152000, 64800, 88200, 110400, 128450]
+        let store7 = makeMockStore(
+            counts35: huge35,
+            now: now,
+            countMode: .characters,
+            dailyGoal: 50000,
+            accentTheme: .emerald,
+            largeAppsStressTest: true,
+            liveWPM: 168
+        )
+        try renderPopover(
+            view: PopoverView(store: store7, onRequestAccessibility: {}, onQuit: {}),
+            isDark: true,
+            to: "\(outDir)/07_stress_large_dark.png"
+        )
+
+        // 8. Permission Light (empty unauthorized state)
+        let zeros35 = Array(repeating: 0, count: 35)
+        let store8 = makeMockStore(counts35: zeros35, now: now, dailyGoal: 2000, hasPermission: false)
+        try renderPopover(
+            view: PopoverView(store: store8, onRequestAccessibility: {}, onQuit: {}),
+            isDark: false,
+            to: "\(outDir)/08_permission_light.png"
+        )
+
+        // 9. Shareable Daily Card PNG ("今日码字战报")
+        let store9 = makeMockStore(counts35: rich35, now: now, dailyGoal: 2000, accentTheme: .indigo, extraApps: true)
+        if let cardPNG = ShareCardRenderer.renderPNGData(store: store9) {
+            try cardPNG.write(to: URL(fileURLWithPath: "\(outDir)/09_share_card.png"))
+            print("Rendered Share Card: 09_share_card.png (\(cardPNG.count) bytes)")
+        } else {
+            throw NSError(domain: "PreviewRender", code: 3)
+        }
+
+        print("Rendered all v2.0 previews to \(outDir)")
     }
 }

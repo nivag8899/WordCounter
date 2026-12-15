@@ -55,9 +55,11 @@ struct DayStats: Codable, Equatable {
     var otherChars: Int = 0
     var keystrokes: Int = 0
     var apps: [String: AppWordStats] = [:]
+    var hourlyWords: [Int] = Array(repeating: 0, count: 24)
+    var hourlyChars: [Int] = Array(repeating: 0, count: 24)
 
     enum CodingKeys: String, CodingKey {
-        case cjkChars, englishWords, englishChars, otherChars, keystrokes, apps
+        case cjkChars, englishWords, englishChars, otherChars, keystrokes, apps, hourlyWords, hourlyChars
     }
 
     init(
@@ -66,7 +68,9 @@ struct DayStats: Codable, Equatable {
         englishChars: Int = 0,
         otherChars: Int = 0,
         keystrokes: Int = 0,
-        apps: [String: AppWordStats] = [:]
+        apps: [String: AppWordStats] = [:],
+        hourlyWords: [Int] = Array(repeating: 0, count: 24),
+        hourlyChars: [Int] = Array(repeating: 0, count: 24)
     ) {
         self.cjkChars = cjkChars
         self.englishWords = englishWords
@@ -74,6 +78,8 @@ struct DayStats: Codable, Equatable {
         self.otherChars = otherChars
         self.keystrokes = keystrokes
         self.apps = apps
+        self.hourlyWords = Self.normalizeHourly(hourlyWords)
+        self.hourlyChars = Self.normalizeHourly(hourlyChars)
     }
 
     init(from decoder: Decoder) throws {
@@ -84,6 +90,18 @@ struct DayStats: Codable, Equatable {
         otherChars = try container.decodeIfPresent(Int.self, forKey: .otherChars) ?? 0
         keystrokes = try container.decodeIfPresent(Int.self, forKey: .keystrokes) ?? 0
         apps = try container.decodeIfPresent([String: AppWordStats].self, forKey: .apps) ?? [:]
+        hourlyWords = Self.normalizeHourly(try container.decodeIfPresent([Int].self, forKey: .hourlyWords))
+        hourlyChars = Self.normalizeHourly(try container.decodeIfPresent([Int].self, forKey: .hourlyChars))
+    }
+
+    private static func normalizeHourly(_ array: [Int]?) -> [Int] {
+        guard let array else { return Array(repeating: 0, count: 24) }
+        if array.count == 24 { return array }
+        var normalized = Array(repeating: 0, count: 24)
+        for i in 0..<min(24, array.count) {
+            normalized[i] = max(0, array[i])
+        }
+        return normalized
     }
 
     func count(for mode: CountMode) -> Int {
@@ -92,6 +110,15 @@ struct DayStats: Codable, Equatable {
             return cjkChars + englishWords
         case .characters:
             return cjkChars + englishChars + otherChars
+        }
+    }
+
+    func hourly(for mode: CountMode) -> [Int] {
+        switch mode {
+        case .words:
+            return hourlyWords
+        case .characters:
+            return hourlyChars
         }
     }
 }
@@ -111,6 +138,39 @@ struct PersistedData: Codable {
     var days: [String: DayStats] = [:]
     var countMode: CountMode = .words
     var pinyinMode: PinyinMode = .quanpin
+    var dailyGoal: Int = 2000
+    var accentTheme: AccentTheme = .indigo
+    var statusBarStyle: StatusBarStyle = .ringAndCount
+
+    enum CodingKeys: String, CodingKey {
+        case days, countMode, pinyinMode, dailyGoal, accentTheme, statusBarStyle
+    }
+
+    init(
+        days: [String: DayStats] = [:],
+        countMode: CountMode = .words,
+        pinyinMode: PinyinMode = .quanpin,
+        dailyGoal: Int = 2000,
+        accentTheme: AccentTheme = .indigo,
+        statusBarStyle: StatusBarStyle = .ringAndCount
+    ) {
+        self.days = days
+        self.countMode = countMode
+        self.pinyinMode = pinyinMode
+        self.dailyGoal = dailyGoal
+        self.accentTheme = accentTheme
+        self.statusBarStyle = statusBarStyle
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        days = try container.decodeIfPresent([String: DayStats].self, forKey: .days) ?? [:]
+        countMode = try container.decodeIfPresent(CountMode.self, forKey: .countMode) ?? .words
+        pinyinMode = try container.decodeIfPresent(PinyinMode.self, forKey: .pinyinMode) ?? .quanpin
+        dailyGoal = max(500, min(50_000, try container.decodeIfPresent(Int.self, forKey: .dailyGoal) ?? 2000))
+        accentTheme = try container.decodeIfPresent(AccentTheme.self, forKey: .accentTheme) ?? .indigo
+        statusBarStyle = try container.decodeIfPresent(StatusBarStyle.self, forKey: .statusBarStyle) ?? .ringAndCount
+    }
 }
 
 struct DayChartItem: Identifiable, Equatable {
@@ -122,6 +182,22 @@ struct DayChartItem: Identifiable, Equatable {
     let isToday: Bool
 }
 
+struct HeatmapDayItem: Identifiable, Equatable {
+    var id: String { dateKey }
+    let dateKey: String
+    let fullDateLabel: String
+    let count: Int
+    let intensityLevel: Int
+    let isToday: Bool
+    let isFuture: Bool
+}
+
+private struct SpeedSample {
+    let timestamp: Date
+    let words: Int
+    let chars: Int
+}
+
 @MainActor
 final class StatsStore: ObservableObject {
     @Published private(set) var todayStats: DayStats = DayStats()
@@ -129,6 +205,7 @@ final class StatsStore: ObservableObject {
     @Published var countMode: CountMode = .words {
         didSet {
             if countMode != oldValue {
+                recomputeCurrentWPM()
                 markDirtyAndScheduleSave()
             }
         }
@@ -140,10 +217,37 @@ final class StatsStore: ObservableObject {
             }
         }
     }
+    @Published var dailyGoal: Int = 2000 {
+        didSet {
+            let clamped = max(500, min(50_000, dailyGoal))
+            if dailyGoal != clamped {
+                dailyGoal = clamped
+                return
+            }
+            if dailyGoal != oldValue {
+                markDirtyAndScheduleSave()
+            }
+        }
+    }
+    @Published var accentTheme: AccentTheme = .indigo {
+        didSet {
+            if accentTheme != oldValue {
+                markDirtyAndScheduleSave()
+            }
+        }
+    }
+    @Published var statusBarStyle: StatusBarStyle = .ringAndCount {
+        didSet {
+            if statusBarStyle != oldValue {
+                markDirtyAndScheduleSave()
+            }
+        }
+    }
     @Published var isPaused: Bool = false
     @Published var hasAccessibilityPermission: Bool = false
     @Published var launchAtLogin: Bool = false
     @Published private(set) var currentDateKey: String
+    @Published var currentWPM: Int = 0
 
     private let storageURL: URL
     private let launchAgentURL: URL?
@@ -151,7 +255,9 @@ final class StatsStore: ObservableObject {
     private var isDirty: Bool = false
     private var saveWorkItem: DispatchWorkItem?
     private var dayCheckTimer: Timer?
+    private var speedDecayTimer: Timer?
     private var dayObserver: NSObjectProtocol?
+    private var speedSamples: [SpeedSample] = []
 
     private static let keyFormatter: DateFormatter = {
         let df = DateFormatter()
@@ -229,18 +335,35 @@ final class StatsStore: ObservableObject {
                     self?.ensureTodayKeyIsCurrent()
                 }
             }
+
+            speedDecayTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    self?.recomputeCurrentWPM()
+                }
+            }
         }
     }
 
     deinit {
         dayCheckTimer?.invalidate()
+        speedDecayTimer?.invalidate()
         if let dayObserver {
             NotificationCenter.default.removeObserver(dayObserver)
         }
     }
 
+    // MARK: - Derived Metrics
+
     var todayPrimaryCount: Int {
         todayStats.count(for: countMode)
+    }
+
+    var dailyGoalProgress: Double {
+        Double(todayPrimaryCount) / Double(max(1, dailyGoal))
+    }
+
+    var isGoalAchieved: Bool {
+        todayPrimaryCount >= dailyGoal
     }
 
     var yesterdayPrimaryCount: Int {
@@ -259,11 +382,61 @@ final class StatsStore: ObservableObject {
         return Int(((Double(todayPrimaryCount - yesterdayCount) / Double(yesterdayCount)) * 100.0).rounded())
     }
 
+    var currentStreakDays: Int {
+        let calendar = Calendar(identifier: .gregorian)
+        let today = calendar.startOfDay(for: nowProvider())
+        var streak = 0
+        var offset = 0
+
+        let todayKey = Self.keyFormatter.string(from: today)
+        let todayCount = (days[todayKey] ?? DayStats()).count(for: countMode)
+        if todayCount == 0 {
+            // If user hasn't typed yet today, preserve streak through yesterday.
+            offset = 1
+        }
+
+        while offset < 3650 {
+            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { break }
+            let key = Self.keyFormatter.string(from: date)
+            let count = (days[key] ?? DayStats()).count(for: countMode)
+            if count > 0 {
+                streak += 1
+                offset += 1
+            } else {
+                break
+            }
+        }
+        return streak
+    }
+
     var todayDisplayDateString: String {
         let df = DateFormatter()
         df.locale = Locale(identifier: "zh_CN")
         df.dateFormat = "M月d日 EEEE"
         return df.string(from: nowProvider())
+    }
+
+    func todayHourlyCounts() -> [Int] {
+        ensureTodayKeyIsCurrent()
+        return todayStats.hourly(for: countMode)
+    }
+
+    func todayPeakHour() -> (hour: Int, count: Int)? {
+        let hours = todayHourlyCounts()
+        var bestHour = -1
+        var bestCount = 0
+        for (h, c) in hours.enumerated() {
+            if c > bestCount {
+                bestCount = c
+                bestHour = h
+            }
+        }
+        guard bestHour >= 0, bestCount > 0 else { return nil }
+        return (bestHour, bestCount)
+    }
+
+    func todayActiveHoursCount() -> Int {
+        todayHourlyCounts().filter { $0 > 0 }.count
     }
 
     func ensureTodayKeyIsCurrent() {
@@ -272,6 +445,8 @@ final class StatsStore: ObservableObject {
         currentDateKey = newKey
         todayStats = days[newKey] ?? DayStats()
     }
+
+    // MARK: - Recording
 
     func record(
         cjkChars: Int = 0,
@@ -283,12 +458,25 @@ final class StatsStore: ObservableObject {
         appName: String? = nil
     ) {
         ensureTodayKeyIsCurrent()
+        let now = nowProvider()
         var stats = days[currentDateKey] ?? DayStats()
         stats.cjkChars += cjkChars
         stats.englishWords += englishWords
         stats.englishChars += englishChars
         stats.otherChars += otherChars
         stats.keystrokes += keystrokes
+
+        let wordInc = cjkChars + englishWords
+        let charInc = cjkChars + englishChars + otherChars
+        if wordInc > 0 || charInc > 0 {
+            let hour = Calendar.current.component(.hour, from: now)
+            if hour >= 0 && hour < 24 {
+                stats.hourlyWords[hour] += wordInc
+                stats.hourlyChars[hour] += charInc
+            }
+            speedSamples.append(SpeedSample(timestamp: now, words: wordInc, chars: charInc))
+            recomputeCurrentWPM()
+        }
 
         let trimmedBundle = (appBundleID ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedName = (appName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -311,6 +499,32 @@ final class StatsStore: ObservableObject {
         todayStats = stats
         markDirtyAndScheduleSave()
     }
+
+    private func recomputeCurrentWPM() {
+        let now = nowProvider()
+        speedSamples.removeAll { now.timeIntervalSince($0.timestamp) > 60.0 }
+        guard let last = speedSamples.last, now.timeIntervalSince(last.timestamp) <= 20.0 else {
+            if currentWPM != 0 {
+                currentWPM = 0
+            }
+            return
+        }
+        guard let first = speedSamples.first else {
+            currentWPM = 0
+            return
+        }
+        let totalUnits = speedSamples.reduce(0) { acc, sample in
+            acc + (countMode == .words ? sample.words : sample.chars)
+        }
+        guard totalUnits > 0 else {
+            currentWPM = 0
+            return
+        }
+        let span = max(15.0, min(60.0, now.timeIntervalSince(first.timestamp)))
+        currentWPM = Int((Double(totalUnits) / span * 60.0).rounded())
+    }
+
+    // MARK: - App & History Queries
 
     func todayAppBreakdown() -> [AppRankItem] {
         ensureTodayKeyIsCurrent()
@@ -381,6 +595,8 @@ final class StatsStore: ObservableObject {
         let empty = DayStats()
         days[currentDateKey] = empty
         todayStats = empty
+        speedSamples.removeAll()
+        currentWPM = 0
         saveNow()
     }
 
@@ -410,6 +626,80 @@ final class StatsStore: ObservableObject {
         return items
     }
 
+    /// Returns a `weeks` x 7 grid aligned Monday (column 0) through Sunday (column 6),
+    /// with the last row being the current calendar week.
+    func heatmapGrid(weeks: Int = 5) -> [[HeatmapDayItem]] {
+        ensureTodayKeyIsCurrent()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 2 // Monday
+        let today = calendar.startOfDay(for: nowProvider())
+
+        // weekday: Sunday=1, Monday=2, ..., Saturday=7 -> Mon-based index 0...6
+        let rawWeekday = calendar.component(.weekday, from: today)
+        let mondayBasedIndex = (rawWeekday + 5) % 7
+        guard let currentMonday = calendar.date(byAdding: .day, value: -mondayBasedIndex, to: today),
+              let gridStart = calendar.date(byAdding: .day, value: -(weeks - 1) * 7, to: currentMonday) else {
+            return []
+        }
+
+        let referencePeak = max(dailyGoal, 500)
+        var rows: [[HeatmapDayItem]] = []
+
+        for rowIdx in 0..<weeks {
+            var row: [HeatmapDayItem] = []
+            for colIdx in 0..<7 {
+                let dayOffset = rowIdx * 7 + colIdx
+                guard let date = calendar.date(byAdding: .day, value: dayOffset, to: gridStart) else { continue }
+                let key = Self.keyFormatter.string(from: date)
+                let isFuture = date > today
+                let isToday = calendar.isDate(date, inSameDayAs: today)
+                let count = isFuture ? 0 : (days[key] ?? DayStats()).count(for: countMode)
+                let level: Int
+                if count <= 0 || isFuture {
+                    level = 0
+                } else {
+                    let ratio = Double(count) / Double(referencePeak)
+                    if ratio >= 1.0 {
+                        level = 4
+                    } else if ratio >= 0.60 {
+                        level = 3
+                    } else if ratio >= 0.25 {
+                        level = 2
+                    } else {
+                        level = 1
+                    }
+                }
+                row.append(
+                    HeatmapDayItem(
+                        dateKey: key,
+                        fullDateLabel: Self.fullDayFormatter.string(from: date),
+                        count: count,
+                        intensityLevel: level,
+                        isToday: isToday,
+                        isFuture: isFuture
+                    )
+                )
+            }
+            rows.append(row)
+        }
+        return rows
+    }
+
+    func exportCSV() -> String {
+        ensureTodayKeyIsCurrent()
+        var lines: [String] = ["日期,字数,字符数,中文汉字,英文单词,击键次数,主要应用"]
+        let sortedKeys = days.keys.sorted()
+        for key in sortedKeys {
+            guard let stats = days[key] else { continue }
+            let topApp = stats.apps.values
+                .sorted { $0.count(for: .words) > $1.count(for: .words) }
+                .first?.name ?? ""
+            let escapedApp = "\"\(topApp.replacingOccurrences(of: "\"", with: "\"\""))\""
+            lines.append("\(key),\(stats.count(for: .words)),\(stats.count(for: .characters)),\(stats.cjkChars),\(stats.englishWords),\(stats.keystrokes),\(escapedApp)")
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
     private static func shortWeekdayShort(_ date: Date) -> String {
         let raw = shortDayFormatter.string(from: date)
         if raw.hasPrefix("周") && raw.count >= 2 {
@@ -420,6 +710,8 @@ final class StatsStore: ObservableObject {
         }
         return String(raw.prefix(2))
     }
+
+    // MARK: - Launch Agent & Persistence
 
     func toggleLaunchAtLogin(_ enabled: Bool) {
         guard let launchAgentURL else {
@@ -473,13 +765,23 @@ final class StatsStore: ObservableObject {
             self.days = decoded.days
             self.countMode = decoded.countMode
             self.pinyinMode = decoded.pinyinMode
+            self.dailyGoal = decoded.dailyGoal
+            self.accentTheme = decoded.accentTheme
+            self.statusBarStyle = decoded.statusBarStyle
         } catch {
             // Ignore corrupted/missing storage on boot and keep defaults.
         }
     }
 
     private func persistToDisk() {
-        let payload = PersistedData(days: days, countMode: countMode, pinyinMode: pinyinMode)
+        let payload = PersistedData(
+            days: days,
+            countMode: countMode,
+            pinyinMode: pinyinMode,
+            dailyGoal: dailyGoal,
+            accentTheme: accentTheme,
+            statusBarStyle: statusBarStyle
+        )
         do {
             let dir = storageURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

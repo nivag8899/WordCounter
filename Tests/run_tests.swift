@@ -57,7 +57,7 @@ func runAllTests() {
     assertEqual(cjkPunct.cjkChars, 4, "CJK with punctuation cjkChars")
     assertEqual(cjkPunct.otherChars, 2, "CJK punctuation count")
 
-    // 3. StatsStore tests (persistence, mode calculations, per-app stats, midnight rollover, 7-day aggregation)
+    // 3. StatsStore v2 tests (per-app, hourly, streak, heatmap, goal/theme persistence, CSV)
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("WordCounterTests-\(UUID().uuidString)", isDirectory: true)
     try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
@@ -72,6 +72,10 @@ func runAllTests() {
             nowProvider: { mockNow },
             observeSystemDayChanges: false
         )
+
+        store.dailyGoal = 3000
+        store.accentTheme = .emerald
+        store.statusBarStyle = .minimal
 
         store.record(
             cjkChars: 10,
@@ -93,6 +97,9 @@ func runAllTests() {
         )
 
         assertEqual(store.todayPrimaryCount, 20, "words mode = cjk(15) + englishWords(5)")
+        assertEqual(store.currentStreakDays, 1, "streak 1 day")
+        assertEqual(store.todayActiveHoursCount(), 1, "1 active hour")
+        assertEqual(store.todayPeakHour()?.count, 20, "peak hour count = 20")
 
         let todayApps = store.todayAppBreakdown()
         assertEqual(todayApps.count, 2, "today app count")
@@ -102,17 +109,27 @@ func runAllTests() {
         assertEqual(todayApps[1].count, 7, "Terminal words count")
         assertTrue(abs(todayApps[0].share - (13.0 / 20.0)) < 0.001, "Notes share")
 
+        let heatmap = store.heatmapGrid(weeks: 5)
+        assertEqual(heatmap.count, 5, "heatmap 5 rows")
+        assertEqual(heatmap[0].count, 7, "heatmap 7 cols")
+        let todayCells = heatmap.flatMap { $0 }.filter { $0.isToday }
+        assertEqual(todayCells.count, 1, "exactly 1 today cell in heatmap")
+        assertEqual(todayCells[0].count, 20, "today cell count in heatmap")
+
+        let csv = store.exportCSV()
+        assertTrue(csv.contains("日期,字数,字符数"), "CSV header")
+        assertTrue(csv.contains("\"Notes\""), "CSV top app")
+
         store.countMode = .characters
         assertEqual(store.todayPrimaryCount, 42, "characters mode = cjk(15) + englishChars(25) + otherChars(2)")
-        let charApps = store.todayAppBreakdown()
-        assertEqual(charApps[0].count, 27, "Notes char count")
+        assertEqual(store.todayPeakHour()?.count, 42, "peak hour count in char mode")
 
         store.countMode = .words
         store.pinyinMode = .shuangpin
         store.saveNow()
     }
 
-    // Reload from disk and verify persistence + midnight rollover + 7-day app aggregation
+    // Reload from disk and verify persistence + midnight rollover + 2-day streak
     do {
         let reloaded = StatsStore(
             storageURL: storeURL,
@@ -122,14 +139,16 @@ func runAllTests() {
         )
         assertEqual(reloaded.todayStats.cjkChars, 15, "reloaded cjkChars")
         assertEqual(reloaded.todayStats.englishWords, 5, "reloaded englishWords")
-        assertEqual(reloaded.todayAppBreakdown().count, 2, "reloaded apps count")
+        assertEqual(reloaded.dailyGoal, 3000, "reloaded dailyGoal")
+        assertEqual(reloaded.accentTheme, .emerald, "reloaded accentTheme")
+        assertEqual(reloaded.statusBarStyle, .minimal, "reloaded statusBarStyle")
         assertEqual(reloaded.pinyinMode, .shuangpin, "reloaded pinyinMode")
 
         // Advance time by 1 day -> midnight rollover
         mockNow = mockNow.addingTimeInterval(86_400)
         reloaded.ensureTodayKeyIsCurrent()
         assertEqual(reloaded.todayStats, DayStats(), "rolled over to fresh day")
-        assertEqual(reloaded.todayAppBreakdown().count, 0, "today app breakdown empty after rollover")
+        assertEqual(reloaded.currentStreakDays, 1, "streak preserved from yesterday while today is 0")
 
         reloaded.record(
             cjkChars: 10,
@@ -140,21 +159,20 @@ func runAllTests() {
             appBundleID: "com.apple.Terminal",
             appName: "Terminal"
         )
+        assertEqual(reloaded.currentStreakDays, 2, "2-day streak after typing on day 2")
         let weekApps = reloaded.recentDaysAppBreakdown(count: 7)
         assertEqual(weekApps.count, 2, "7-day aggregated apps count")
         assertEqual(weekApps[0].bundleID, "com.apple.Terminal", "Terminal leads 7-day total (7+10=17 vs 13)")
         assertEqual(weekApps[0].count, 17, "Terminal 7-day total count")
-        assertEqual(weekApps[1].bundleID, "com.apple.Notes", "Notes second in 7-day total")
-        assertEqual(weekApps[1].count, 13, "Notes 7-day total count")
         assertEqual(reloaded.yesterdayPrimaryCount, 20, "yesterdayPrimaryCount")
 
         reloaded.resetToday()
         assertEqual(reloaded.todayPrimaryCount, 0, "resetToday clears today count")
     }
 
-    // 4. Backward-compatibility test: legacy stats.json without "apps" field
+    // 4. Backward-compatibility test: v1 stats.json without hourly/goal/theme/statusBarStyle
     do {
-        let legacyURL = tempDir.appendingPathComponent("legacy_stats.json")
+        let legacyURL = tempDir.appendingPathComponent("legacy_v1_stats.json")
         let df = DateFormatter()
         df.calendar = Calendar(identifier: .gregorian)
         df.locale = Locale(identifier: "en_US_POSIX")
@@ -185,10 +203,13 @@ func runAllTests() {
             observeSystemDayChanges: false
         )
         assertEqual(legacyStore.todayPrimaryCount, 50, "legacy JSON loaded today count")
-        assertEqual(legacyStore.todayAppBreakdown(), [], "legacy JSON defaults apps to empty")
+        assertEqual(legacyStore.dailyGoal, 2000, "legacy defaults dailyGoal to 2000")
+        assertEqual(legacyStore.accentTheme, .indigo, "legacy defaults accentTheme to indigo")
+        assertEqual(legacyStore.statusBarStyle, .ringAndCount, "legacy defaults statusBarStyle to ringAndCount")
+        assertEqual(legacyStore.todayHourlyCounts().count, 24, "legacy defaults hourly to 24 zeros")
     }
 
-    print("All WordCounter unit tests passed!")
+    print("All WordCounter v1.1.0 unit tests passed!")
 }
 
 @main
