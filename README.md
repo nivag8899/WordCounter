@@ -1,90 +1,51 @@
-# 字数统计 (WordCounter)
+![WordCounter，Mac 菜单栏上的今日输入统计与奶家人图鉴](docs/cover.png)
 
-一款克制、原生的 macOS 状态栏每日输入字数统计工具，贴合 macOS Liquid Glass 视觉语言，内置打字「合成大奶蛙」进化池——常驻菜单栏、无 Dock 图标、纯本地运行。
+**WordCounter** 在 Mac 菜单栏显示今天写了多少字。中文按字，英文按词。点开数字，看看近一周的起伏、用得最多的应用，以及一天里写得最顺的时段。
 
-<p align="center">
-  <img src="docs/preview-light.png" alt="浅色 Liquid Glass 主面板" width="290" />
-  &nbsp;&nbsp;
-  <img src="docs/preview-dark.png" alt="深色 Liquid Glass 主面板" width="290" />
-</p>
+[安装](#安装) · [深色模式](docs/preview-dark.png) · [奶家人图鉴](docs/preview-frogs.png) · [今日战报](docs/preview-share-card.png)
 
-<p align="center">
-  <img src="docs/preview-heatmap.png" alt="5 周输入热力图" width="290" />
-  &nbsp;&nbsp;
-  <img src="docs/preview-share-card.png" alt="每日奶蛙战报卡片" width="290" />
-</p>
+## 今天遇见，慢慢集齐
 
-<p align="center">
-  <img src="docs/preview-frogs.png" alt="奶家人全 6 级 3D 进化图鉴" width="596" />
-</p>
+每天写到 **250 字**，小奶蛙就来了。两只相同的自动合成，奶豆、奶蛋、奶鼠、奶猫和奶鱼会中途来访。点一下主角，可以切换今天在场的成员。
 
-## 核心亮点
+**图鉴看累计字数。** 第 500 字点亮小奶蛙，写满 8 万字集齐 11 位。每天约 2,700 字，一个月左右就能集齐。点开图鉴，选中任意一位就能看到还差多少字。
 
-- **Less is More × 原生 Liquid Glass**：去掉冗余标题栏、暂停按钮与“每日目标”伪需求；在 macOS 26+ 原生接入 `GlassEffectContainer` 与 `.glassEffect` 光学折射质感（macOS 13–15 自动回退 `.ultraThinMaterial`）。
-- **打字「合成大奶蛙 · 奶家人」3D 进化池**：每敲满 50 字召唤 1 只高清 3D 小奶蛙，相同奶家人自动两两合并进化（小奶蛙 → 奶粉 → 奶鸡 → 大奶蛙 → 奶天使 → 奶神），点击可 Q 弹互动，永久保存图鉴收集。
-- **状态栏极简展示**：顶部菜单栏支持 **奶蛙剪影 / 经典图标 / 极简数字** 三种风格，右键快捷菜单支持复制战报与导出 CSV。
-- **三合一洞察面板**：
-  - **应用**：自动识别当前前台应用与原生图标，支持 **今日 / 近 7 天** 排行与占比进度条。
-  - **趋势**：支持 **近 7 天柱状图（含日均虚线）** 与 **5 周 GitHub 风格输入热力图** 自由切换。
-  - **时段**：**24 小时输入节律波形图**，自动标出全天巅峰时段。
-- **一键复制 4x 超高清每日战报**：点击分享图标直接生成 4x 超高清（1520px 宽，8-bit sRGB）暗色海报写入剪贴板，随手粘贴清晰锐利。
-- **中英文混合精准统计 & 数据导出**：中文输入法优先通过辅助功能读取真实上屏增量（不支持 AX 的终端自动回退全拼/简拼/双拼估算）；支持导出 UTF-8 CSV 历史数据；自动跳过密码框，纯本地零联网。
+- 午夜重置当天的合成进度。图鉴跨月保留，升级时按已有历史重新计算，旧版解锁记录另存。
+- 切到「字符」后，今日统计和合成改按字符计算。图鉴始终按中文字数加英文词数累计。
 
-## 安装与运行
+## 安装
 
-### 直接下载
+支持 macOS 13 及以上。macOS 26 起使用原生 Liquid Glass，早期系统使用半透明材质。
 
-前往 [GitHub Releases](https://github.com/nivag8899/WordCounter/releases) 下载已发布的 Universal 通用安装包（支持 Apple Silicon 与 Intel Mac，需 macOS 13.0+）：
-
-1. 下载 `.dmg`（或 `.zip`）安装包，将 `WordCounter.app` 拖入 `Applications` 文件夹。
-2. **首次打开提示处理**：由于本项目为开源自签名应用（未经过 Apple Developer 公证），首次从浏览器下载打开时如果提示“无法验证开发者”或“已损坏”，请在终端执行一次以下命令清除隔离属性后重新打开：
-
-```bash
-xattr -cr /Applications/WordCounter.app
-open /Applications/WordCounter.app
-```
-
-### 从源码编译最新开发版
-
-#### 环境要求
-
-- macOS 13.0 或更高版本
-- Xcode Command Line Tools（`xcode-select --install`）
-
-#### 一键编译安装
+[下载已发布版本](https://github.com/nivag8899/WordCounter/releases) · 体验上图的新版，请用带有 macOS 26 SDK 的 Xcode 或命令行工具编译。
 
 ```bash
 git clone https://github.com/nivag8899/WordCounter.git
 cd WordCounter
 ./build.sh
-open /Applications/WordCounter.app
+open -a WordCounter
 ```
 
-> 若 `/Applications` 目录无写入权限，脚本会自动安装至 `~/Applications/WordCounter.app`。
-> 如需打包 Universal 通用版本（`.dmg` + `.zip` + `SHA256SUMS.txt`），可运行 `./Scripts/package_release.sh`。
+首次启动，点菜单栏的「未授权」，在「系统设置 → 隐私与安全性 → 辅助功能」中开启 WordCounter。左键看统计，右键可复制战报或导出 CSV。
 
-## 首次使用权限配置
+## 数据留在 Mac 上
 
-由于需要跨应用监听键盘事件与读取输入法上屏增量，首次启动后需要授予一次辅助功能权限：
+应用在本机处理键盘事件和输入法上屏变化，无法读取上屏增量时会用拼音估算。统计文件保留日期、时段、应用名称、计数和设置，不保存输入原文。战报和 CSV 包含应用名称，分享前记得看一眼。
 
-1. 点击顶部状态栏上的 **`未授权`** 图标，或点击弹出面板中的 **“前往开启”**。
-2. 在 **系统设置 → 隐私与安全性 → 辅助功能**（部分系统版本显示为 **Device Control and Data Access**）中开启 **`WordCounter.app`**。
-3. **版本升级 / 重新编译提示**：本地编译应用使用 ad-hoc 签名，macOS 会将权限绑定到旧版本的签名哈希。如果覆盖安装了新版，请先在权限列表中选中 `WordCounter.app` 点击左下角 `-` 删除旧记录，再点击 `+` 重新添加 `/Applications/WordCounter.app`。
+`~/Library/Application Support/WordCounter/stats.json`
 
-## 运行单元测试
+<details>
+<summary>编译、测试与打包</summary>
 
 ```bash
-swiftc -swift-version 5 -target arm64-apple-macosx13.0 \
-  Sources/LiquidGlass.swift \
-  Sources/FrogSystem.swift \
-  Sources/PinyinEstimator.swift \
-  Sources/TextDeltaAnalyzer.swift \
-  Sources/StatsStore.swift \
-  Tests/run_tests.swift \
-  -framework Foundation -framework AppKit -framework SwiftUI \
-  -o /tmp/wc_tests && /tmp/wc_tests && rm -f /tmp/wc_tests
+./build.sh --build-only       # 只生成 build/WordCounter.app，不替换已安装版本
+./Scripts/test.sh             # 统计、图鉴、旧版迁移与原图校验
+./Scripts/previews.sh         # 用模拟数据生成 build/previews/
+./Scripts/package_release.sh  # Apple Silicon + Intel 通用安装包
 ```
 
-## License
+默认运行 `./build.sh` 会停止并替换已有的 WordCounter，优先安装到 `/Applications`，没有写入权限时安装到 `~/Applications`。本地构建使用临时签名，更新后可能需要重新授予辅助功能权限。
 
-[MIT](LICENSE)
+</details>
+
+[代码采用 MIT 许可](LICENSE) · [11 张角色原图来自奶蛙官网的「奶氏家族」](https://milkyfrog.com/#family)，图片权利归各自权利人所有。

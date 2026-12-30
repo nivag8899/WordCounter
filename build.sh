@@ -9,7 +9,12 @@ MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 ICONSET_DIR="$BUILD_DIR/AppIcon.iconset"
 
-rm -rf "$BUILD_DIR"
+if [[ $# -gt 1 || ( $# -gt 0 && "$1" != "--build-only" ) ]]; then
+  echo "Usage: ./build.sh [--build-only]" >&2
+  exit 2
+fi
+
+rm -rf "$APP_BUNDLE" "$ICONSET_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$ICONSET_DIR"
 
 echo "==> Generating AppIcon.icns..."
@@ -17,7 +22,7 @@ swift "$ROOT_DIR/Scripts/make_icon.swift" "$ICONSET_DIR"
 iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
 
 echo "==> Compiling WordCounter..."
-swiftc -O -swift-version 5 -target arm64-apple-macosx13.0 \
+swiftc -O -swift-version 5 -target "$(uname -m)-apple-macosx13.0" \
   "$ROOT_DIR/Sources/LiquidGlass.swift" \
   "$ROOT_DIR/Sources/FrogSystem.swift" \
   "$ROOT_DIR/Sources/MilkFrogView.swift" \
@@ -44,6 +49,12 @@ fi
 
 echo "==> Code signing bundle..."
 codesign --force --deep --sign - "$APP_BUNDLE"
+
+codesign --verify --deep --strict "$APP_BUNDLE"
+if [[ "${1:-}" == "--build-only" ]]; then
+  echo "Built $APP_BUNDLE"
+  exit 0
+fi
 
 INSTALL_TARGET="/Applications/WordCounter.app"
 if [ ! -w "/Applications" ]; then

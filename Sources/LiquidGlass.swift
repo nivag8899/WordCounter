@@ -1,28 +1,28 @@
 import SwiftUI
 import AppKit
 
-/// Native macOS 26+ Liquid Glass primitives with graceful material fallbacks for macOS 13-15.
-struct AdaptiveGlassContainer<Content: View>: View {
-    let spacing: CGFloat
-    let content: Content
-
-    init(spacing: CGFloat = 8, @ViewBuilder content: () -> Content) {
-        self.spacing = spacing
-        self.content = content()
-    }
-
-    var body: some View {
-        if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) {
-                content
-            }
-        } else {
-            content
-        }
-    }
-}
+// ImageRenderer cannot capture the compositor's native glass layer.
+#if SNAPSHOTS
+private let liveMaterials = false
+#else
+private let liveMaterials = true
+#endif
 
 extension View {
+    @ViewBuilder
+    func statisticGlass(shape: RoundedRectangle, dark: Bool) -> some View {
+        let rim = LinearGradient(colors: [.white.opacity(dark ? 0.30 : 0.96), .white.opacity(0.09),
+                                         .white.opacity(dark ? 0.18 : 0.68)],
+                                 startPoint: .top, endPoint: .bottom)
+        if #available(macOS 26.0, *), liveMaterials {
+            self.glassEffect(.clear, in: shape)
+                .overlay(shape.strokeBorder(rim, lineWidth: 0.95))
+        } else {
+            self.background(dark ? Color.black.opacity(0.27) : Color.white.opacity(0.26), in: shape)
+                .overlay(shape.strokeBorder(rim, lineWidth: 0.95))
+        }
+    }
+
     /// Applies true macOS 26 Liquid Glass to interactive floating controls (navigation pills, icon buttons)
     /// while preserving a delicate specular glass rim across both live compositing and snapshot renders.
     @ViewBuilder
@@ -42,13 +42,18 @@ extension View {
             endPoint: .bottom
         )
 
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), liveMaterials {
             let base = tint.map { Glass.regular.tint($0) } ?? Glass.regular
             let styled = interactive ? base.interactive() : base
             self
                 .background(baseFill, in: shape)
                 .overlay(shape.strokeBorder(rimGradient, lineWidth: 0.75))
                 .glassEffect(styled, in: shape)
+        } else if !liveMaterials {
+            self
+                .background(baseFill, in: shape)
+                .overlay(shape.strokeBorder(rimGradient, lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.065), radius: 2, y: 1)
         } else {
             self
                 .background(.ultraThinMaterial, in: shape)

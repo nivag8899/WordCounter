@@ -111,224 +111,69 @@ func makeMockStore(
     return store
 }
 
-/// Renders a SwiftUI view inside a macOS 26 Liquid Glass panel over a colorful desktop wallpaper
-/// so screenshots faithfully show true optical Liquid Glass translucency & legibility.
+/// Render the production SwiftUI views with synthetic data at Retina resolution.
 @MainActor
-func renderLiquidGlassPopover(
-    view: PopoverView,
-    isDark: Bool,
-    to outputPath: String
-) throws {
-    let appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)!
-    NSApp.appearance = appearance
-    let hosted = NSHostingView(rootView: view.environment(\.colorScheme, isDark ? .dark : .light))
-    hosted.appearance = appearance
-
-    let fitting = hosted.fittingSize
-    print("Preview \(URL(fileURLWithPath: outputPath).lastPathComponent): fittingSize = \(fitting.width) x \(fitting.height)")
-    assert(abs(fitting.width - 332.0) < 1.0, "Expected width 332, got \(fitting.width)")
-
-    let padding: CGFloat = 24
-    let totalSize = NSSize(width: fitting.width + padding * 2, height: fitting.height + padding * 2)
-
-    // Colorful macOS Tahoe-inspired wallpaper backdrop so Liquid Glass refraction shines through
-    let wallpaperView = NSHostingView(
-        rootView: ZStack {
-            if isDark {
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.08, green: 0.14, blue: 0.24),
-                        Color(red: 0.13, green: 0.10, blue: 0.22),
-                        Color(red: 0.07, green: 0.18, blue: 0.18)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                Circle()
-                    .fill(Color(red: 0.25, green: 0.65, blue: 0.55).opacity(0.32))
-                    .frame(width: 240, height: 240)
-                    .blur(radius: 50)
-                    .offset(x: -70, y: -120)
-                Circle()
-                    .fill(Color(red: 0.90, green: 0.62, blue: 0.25).opacity(0.24))
-                    .frame(width: 220, height: 220)
-                    .blur(radius: 55)
-                    .offset(x: 90, y: 110)
-            } else {
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.72, green: 0.87, blue: 0.96),
-                        Color(red: 0.84, green: 0.92, blue: 0.85),
-                        Color(red: 0.96, green: 0.88, blue: 0.78)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                Circle()
-                    .fill(Color(red: 0.48, green: 0.82, blue: 0.64).opacity(0.35))
-                    .frame(width: 240, height: 240)
-                    .blur(radius: 45)
-                    .offset(x: -80, y: -110)
-                Circle()
-                    .fill(Color(red: 0.98, green: 0.78, blue: 0.44).opacity(0.35))
-                    .frame(width: 220, height: 220)
-                    .blur(radius: 50)
-                    .offset(x: 85, y: 120)
-            }
-        }
-        .frame(width: totalSize.width, height: totalSize.height)
-    )
-    wallpaperView.frame = NSRect(origin: .zero, size: totalSize)
-
-    let root = NSView(frame: NSRect(origin: .zero, size: totalSize))
-    root.wantsLayer = true
-    root.appearance = appearance
-    root.addSubview(wallpaperView)
-
-    let panelFrame = NSRect(x: padding, y: padding, width: fitting.width, height: fitting.height)
-    hosted.frame = NSRect(origin: .zero, size: fitting)
-
-    if #available(macOS 26.0, *) {
-        let glassPanel = NSGlassEffectView(frame: panelFrame)
-        glassPanel.cornerRadius = 22
-        glassPanel.style = .regular
-        glassPanel.appearance = appearance
-        glassPanel.contentView = hosted
-        root.addSubview(glassPanel)
-    } else {
-        let vfx = NSVisualEffectView(frame: panelFrame)
-        vfx.material = .popover
-        vfx.blendingMode = .withinWindow
-        vfx.state = .active
-        vfx.wantsLayer = true
-        vfx.layer?.cornerRadius = 22
-        vfx.layer?.masksToBounds = true
-        vfx.addSubview(hosted)
-        root.addSubview(vfx)
-    }
-
-    let window = NSWindow(
-        contentRect: NSRect(origin: .zero, size: totalSize),
-        styleMask: [.borderless],
-        backing: .buffered,
-        defer: false
-    )
-    window.isReleasedWhenClosed = false
-    window.appearance = appearance
-    window.isOpaque = false
-    window.backgroundColor = .clear
-    window.contentView = root
-    window.layoutIfNeeded()
-    root.layoutSubtreeIfNeeded()
-
-    defer {
-        window.orderOut(nil)
-        window.contentView = nil
-    }
-
-    let scale = 2
-    guard let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil,
-        pixelsWide: Int(totalSize.width) * scale,
-        pixelsHigh: Int(totalSize.height) * scale,
-        bitsPerSample: 8,
-        samplesPerPixel: 4,
-        hasAlpha: true,
-        isPlanar: false,
-        colorSpaceName: .deviceRGB,
-        bytesPerRow: 0,
-        bitsPerPixel: 0
-    ) else {
-        throw NSError(domain: "PreviewRender", code: 1)
-    }
-    rep.size = totalSize
-    root.cacheDisplay(in: root.bounds, to: rep)
-
-    guard let pngData = rep.representation(using: .png, properties: [:]) else {
-        throw NSError(domain: "PreviewRender", code: 2)
-    }
-    try pngData.write(to: URL(fileURLWithPath: outputPath))
+func renderLiquidGlassPopover(view: PopoverView, isDark: Bool, to outputPath: String) throws {
+    let surface = RoundedRectangle(cornerRadius: 24, style: .continuous)
+    let panel = view
+        .background(Color(white: isDark ? 0.14 : 0.98))
+        .clipShape(surface)
+        .overlay(surface.strokeBorder(.white.opacity(isDark ? 0.15 : 0.65), lineWidth: 1))
+        .background(surface.fill(Color.black.opacity(0.23)).blur(radius: 13).offset(y: 8))
+        .padding(25)
+        .background(LinearGradient(colors: isDark ? [Color(white: 0.24), Color(white: 0.075)] :
+                        [Color(red: 1, green: 0.91, blue: 0.73), Color(red: 0.88, green: 0.85, blue: 0.82)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing))
+        .environment(\.colorScheme, isDark ? .dark : .light)
+        .environment(\.displayScale, 2)
+    guard let png = ShareCardRenderer.renderSRGB(panel, scale: 2),
+          let image = NSBitmapImageRep(data: png), image.pixelsWide == 788
+    else { throw NSError(domain: "PreviewRender", code: 1) }
+    try png.write(to: URL(fileURLWithPath: outputPath))
+    print("\(outputPath) \(image.pixelsWide) × \(image.pixelsHigh)")
 }
 
+/// README cover. Use the same view and bundled portraits as the running app.
 @MainActor
-func renderAll10FrogsSheet(to outputPath: String) throws {
-    let appearance = NSAppearance(named: .darkAqua)!
-    let columns = Array(repeating: GridItem(.fixed(136), spacing: 14), count: 3)
-    let sheet = VStack(spacing: 16) {
-        Text("奶家人 · 全 6 级 3D 进化图鉴")
-            .font(.system(size: 16, weight: .bold, design: .rounded))
-            .foregroundColor(.white)
-
-        LazyVGrid(columns: columns, spacing: 14) {
-            ForEach(FrogTier.allCases) { tier in
-                VStack(spacing: 6) {
-                    MilkFrogView(tier: tier, size: 88, isUnlocked: true)
-                    Text("Lv.\(tier.rawValue) \(tier.name)")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.white)
-                    Text("\(tier.thresholdLabel) 字 · \(tier.quip)")
-                        .font(.system(size: 10))
-                        .foregroundColor(Color.white.opacity(0.62))
-                        .lineLimit(1)
-                }
-                .padding(.vertical, 12)
-                .padding(.horizontal, 8)
-                .frame(width: 136)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.white.opacity(0.07))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .strokeBorder(tier.badgeColor.opacity(0.35), lineWidth: 0.8)
-                        )
-                )
-            }
+private func renderCover(store: StatsStore, to path: String) throws {
+    let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+    let cover = ZStack(alignment: .topLeading) {
+        LinearGradient(colors: [Color(red: 1, green: 0.985, blue: 0.95),
+                                Color(red: 1, green: 0.91, blue: 0.70),
+                                Color(red: 1, green: 0.76, blue: 0.28)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+        RadialGradient(colors: [.white.opacity(0.95), .clear], center: .topLeading, startRadius: 0, endRadius: 470)
+        VStack(alignment: .leading, spacing: 5) {
+            Text("WordCounter")
+                .font(.system(size: 61, weight: .bold))
+                .tracking(-2.6)
+            Text("今天写了多少字？")
+                .font(.system(size: 24, weight: .medium))
+                .foregroundStyle(Color.black.opacity(0.68))
+                .padding(.leading, 4)
         }
+        .foregroundStyle(Color(white: 0.09))
+        .padding(.top, 63)
+        .padding(.leading, 48)
+
+        MilkFrogView(tier: .milkyFrog, size: 411)
+            .scaleEffect(x: -1, y: 1)
+            .position(x: 235, y: 409)
+
+        PopoverView(store: store, onRequestAccessibility: {}, onQuit: {})
+            .background(Color(white: 0.99).opacity(0.90))
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.83), lineWidth: 1))
+            .background(shape.fill(Color.brown.opacity(0.32)).blur(radius: 21).offset(y: 14))
+            .offset(x: 454, y: 37)
     }
-    .padding(24)
-    .background(Color(red: 0.08, green: 0.10, blue: 0.11))
-    .environment(\.colorScheme, .dark)
-
-    let hosted = NSHostingView(rootView: sheet)
-    hosted.appearance = appearance
-    let fitting = hosted.fittingSize
-    hosted.frame = NSRect(origin: .zero, size: fitting)
-
-    let window = NSWindow(
-        contentRect: NSRect(origin: .zero, size: fitting),
-        styleMask: [.borderless],
-        backing: .buffered,
-        defer: false
-    )
-    window.isReleasedWhenClosed = false
-    window.appearance = appearance
-    window.contentView = hosted
-    window.layoutIfNeeded()
-    hosted.layoutSubtreeIfNeeded()
-
-    defer {
-        window.orderOut(nil)
-        window.contentView = nil
-    }
-
-    let scale = 2
-    guard let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil,
-        pixelsWide: Int(fitting.width) * scale,
-        pixelsHigh: Int(fitting.height) * scale,
-        bitsPerSample: 8,
-        samplesPerPixel: 4,
-        hasAlpha: true,
-        isPlanar: false,
-        colorSpaceName: .deviceRGB,
-        bytesPerRow: 0,
-        bitsPerPixel: 0
-    ) else { return }
-    rep.size = fitting
-    hosted.cacheDisplay(in: hosted.bounds, to: rep)
-    if let png = rep.representation(using: .png, properties: [:]) {
-        try png.write(to: URL(fileURLWithPath: outputPath))
-    }
+    .frame(width: 850, height: 536)
+    .clipped()
+    .environment(\.colorScheme, .light)
+    .environment(\.displayScale, 2)
+    guard let png = ShareCardRenderer.renderSRGB(cover, scale: 2)
+    else { throw NSError(domain: "Cover", code: 1) }
+    try png.write(to: URL(fileURLWithPath: path))
 }
 
 @main
@@ -340,7 +185,7 @@ struct PreviewGenerator {
         let outDir = CommandLine.arguments[1]
         try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
 
-        let now = Date()
+        let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 18))!
         let cal = Calendar(identifier: .gregorian)
         let df = DateFormatter()
         df.calendar = cal
@@ -354,26 +199,24 @@ struct PreviewGenerator {
             1900, 2250, 1100, 2600, 1780, 0, 620,
             2340, 1890, 2150, 1420, 2810, 1340, 0,
             1560, 2480, 1920, 740, 2100, 1650, 0,
-            1120, 2340, 890, 1840, 1450, 1920, 2486
+            1120, 2340, 890, 1840, 1450, 1920, 1_842
         ]
 
-        // 0. All 10 Soft-Clay Milk Frogs close-up sheet
-        try renderAll10FrogsSheet(to: "\(outDir)/00_all_10_frogs.png")
-
-        // 1. Dashboard Light (736 words = 14 units -> 大奶蛙 + 奶鸡 + 奶粉!)
+        // Dashboard previews use synthetic counts and system app names only.
         var light35 = rich35
-        light35[light35.count - 1] = 736
+        light35[light35.count - 1] = 3_196
         let store1 = makeMockStore(counts35: light35, now: now, extraApps: true)
+        try renderCover(store: store1, to: "\(outDir)/cover.png")
         try renderLiquidGlassPopover(
             view: PopoverView(store: store1, onRequestAccessibility: {}, onQuit: {}),
             isDark: false,
             to: "\(outDir)/01_dashboard_light.png"
         )
 
-        // 2. Dashboard Dark (2,486 words = 49 units -> 奶神 + 奶天使 + 小奶蛙!)
-        let store2 = makeMockStore(counts35: rich35, now: now, extraApps: true, liveWPM: 46)
+        // 2. Dashboard Dark
+        let store2 = makeMockStore(counts35: rich35.dropLast() + [2_642], now: now, extraApps: true, liveWPM: 46)
         try renderLiquidGlassPopover(
-            view: PopoverView(store: store2, onRequestAccessibility: {}, onQuit: {}, initialActiveFrogQuip: "奶神：奶神降临！"),
+            view: PopoverView(store: store2, onRequestAccessibility: {}, onQuit: {}, initialInsightsTab: .apps),
             isDark: true,
             to: "\(outDir)/02_dashboard_dark.png"
         )
@@ -421,8 +264,8 @@ struct PreviewGenerator {
             to: "\(outDir)/05_hourly_light.png"
         )
 
-        // 6. Frog Dex (软陶奶蛙图鉴) Dark
-        let store6 = makeMockStore(counts35: rich35, now: now)
+        // 6. Fully collected family
+        let store6 = makeMockStore(counts35: Array(repeating: 2_400, count: 35), now: now)
         try renderLiquidGlassPopover(
             view: PopoverView(
                 store: store6,
@@ -448,11 +291,11 @@ struct PreviewGenerator {
             to: "\(outDir)/07_settings_dark.png"
         )
 
-        // 8. Heavy Stress Test (King Frog + 6-digit counts + long app name!)
-        let huge35 = Array(repeating: 14000, count: 34) + [26840]
+        // 8. Six simultaneous members and a long app name
+        let huge35 = Array(repeating: 14000, count: 34) + [127_999]
         let store8 = makeMockStore(counts35: huge35, now: now, largeStress: true, liveWPM: 82)
         try renderLiquidGlassPopover(
-            view: PopoverView(store: store8, onRequestAccessibility: {}, onQuit: {}),
+            view: PopoverView(store: store8, onRequestAccessibility: {}, onQuit: {}, initialInsightsTab: .apps),
             isDark: true,
             to: "\(outDir)/08_king_stress_dark.png"
         )
@@ -468,11 +311,16 @@ struct PreviewGenerator {
 
         // 10. 4x Ultra-HD Shareable Daily Frog Card PNG
         let store10 = makeMockStore(counts35: light35, now: now, extraApps: true)
-        if let cardPNG = ShareCardRenderer.renderPNGData(store: store10, scale: 4) {
-            try cardPNG.write(to: URL(fileURLWithPath: "\(outDir)/10_share_card.png"))
-            print("Rendered 4x UHD Share Card: \(cardPNG.count) bytes")
+        guard let cardPNG = ShareCardRenderer.renderPNGData(store: store10, scale: 4) else {
+            throw NSError(domain: "ShareCard", code: 1)
         }
+        try cardPNG.write(to: URL(fileURLWithPath: "\(outDir)/10_share_card.png"))
+        print("Rendered 4x UHD Share Card: \(cardPNG.count) bytes")
 
-        print("Rendered all 11 Liquid Glass & Milk Frog previews to \(outDir)")
+        let partial = makeMockStore(counts35: [18_000, 18_000, 5_700], now: now)
+        try renderLiquidGlassPopover(
+            view: PopoverView(store: partial, onRequestAccessibility: {}, onQuit: {}, initialScreen: .frogDex),
+            isDark: false, to: "\(outDir)/11_partial.png"
+        )
     }
 }

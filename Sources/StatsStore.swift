@@ -169,10 +169,12 @@ struct PersistedData: Codable {
     var countMode: CountMode = .words
     var pinyinMode: PinyinMode = .quanpin
     var statusBarStyle: StatusBarStyle = .frogAndCount
+    // Keep pre-cumulative awards intact for older versions of the app.
     var unlockedFrogTiers: [Int] = []
+    var collectedFamily: [Int] = []
 
     enum CodingKeys: String, CodingKey {
-        case days, countMode, pinyinMode, statusBarStyle, unlockedFrogTiers
+        case days, countMode, pinyinMode, statusBarStyle, unlockedFrogTiers, collectedFamily
     }
 
     init(
@@ -180,13 +182,15 @@ struct PersistedData: Codable {
         countMode: CountMode = .words,
         pinyinMode: PinyinMode = .quanpin,
         statusBarStyle: StatusBarStyle = .frogAndCount,
-        unlockedFrogTiers: [Int] = []
+        unlockedFrogTiers: [Int] = [],
+        collectedFamily: [Int] = []
     ) {
         self.days = days
         self.countMode = countMode
         self.pinyinMode = pinyinMode
         self.statusBarStyle = statusBarStyle
         self.unlockedFrogTiers = unlockedFrogTiers
+        self.collectedFamily = collectedFamily
     }
 
     init(from decoder: Decoder) throws {
@@ -196,6 +200,7 @@ struct PersistedData: Codable {
         pinyinMode = try container.decodeIfPresent(PinyinMode.self, forKey: .pinyinMode) ?? .quanpin
         statusBarStyle = try container.decodeIfPresent(StatusBarStyle.self, forKey: .statusBarStyle) ?? .frogAndCount
         unlockedFrogTiers = try container.decodeIfPresent([Int].self, forKey: .unlockedFrogTiers) ?? []
+        collectedFamily = try container.decodeIfPresent([Int].self, forKey: .collectedFamily) ?? []
     }
 }
 
@@ -228,12 +233,13 @@ private struct SpeedSample {
 final class StatsStore: ObservableObject {
     @Published private(set) var todayStats: DayStats = DayStats()
     @Published private(set) var days: [String: DayStats] = [:]
+    private var legacyFrogTiers: [Int] = []
+    @Published private(set) var lifetimeWords = 0
     @Published private(set) var unlockedFrogTiers: Set<Int> = []
     @Published var countMode: CountMode = .words {
         didSet {
             if countMode != oldValue {
                 recomputeCurrentWPM()
-                refreshUnlockedFrogsFromHistory()
                 markDirtyAndScheduleSave()
             }
         }
@@ -323,7 +329,8 @@ final class StatsStore: ObservableObject {
             loadFromDisk()
         }
         self.todayStats = days[currentDateKey] ?? DayStats()
-        refreshUnlockedFrogsFromHistory()
+        lifetimeWords = days.values.reduce(0) { $0 + $1.count(for: .words) }
+        refreshCollection()
 
         if let launchAgentURL {
             self.launchAtLogin = FileManager.default.fileExists(atPath: launchAgentURL.path)
@@ -451,9 +458,8 @@ final class StatsStore: ObservableObject {
         todayStats = days[newKey] ?? DayStats()
     }
 
-    private func refreshUnlockedFrogsFromHistory() {
-        let maxHistorical = days.values.map { $0.count(for: countMode) }.max() ?? 0
-        let earned = FrogPondState.unlockedTiers(forPeakWordCount: maxHistorical)
+    private func refreshCollection() {
+        let earned = FrogTier.collected(totalWords: lifetimeWords)
         if !earned.isSubset(of: unlockedFrogTiers) {
             unlockedFrogTiers.formUnion(earned)
         }
@@ -511,9 +517,9 @@ final class StatsStore: ObservableObject {
         days[currentDateKey] = stats
         todayStats = stats
 
-        let newlyEarned = FrogPondState.unlockedTiers(forPeakWordCount: stats.count(for: countMode))
-        if !newlyEarned.isSubset(of: unlockedFrogTiers) {
-            unlockedFrogTiers.formUnion(newlyEarned)
+        if wordInc != 0 {
+            lifetimeWords += wordInc
+            refreshCollection()
         }
 
         markDirtyAndScheduleSave()
@@ -611,6 +617,7 @@ final class StatsStore: ObservableObject {
 
     func resetToday() {
         ensureTodayKeyIsCurrent()
+        lifetimeWords -= todayStats.count(for: .words)
         let empty = DayStats()
         days[currentDateKey] = empty
         todayStats = empty
@@ -714,10 +721,8 @@ final class StatsStore: ObservableObject {
         for key in sortedKeys {
             guard let stats = days[key] else { continue }
             let words = stats.count(for: .words)
-            let frogName = FrogPondState.compute(wordCount: words).highestTier?.name ?? ""
-            let topApp = stats.apps.values
-                .sorted { $0.count(for: .words) > $1.count(for: .words) }
-                .first?.name ?? ""
+            let frogName = FrogPondState.compute(wordCount: stats.count(for: countMode)).highestTier?.name ?? ""
+            let topApp = buildAppBreakdown(from: [stats]).first?.name ?? ""
             let escapedApp = "\"\(topApp.replacingOccurrences(of: "\"", with: "\"\""))\""
             lines.append("\(key),\(words),\(stats.count(for: .characters)),\(stats.cjkChars),\(stats.englishWords),\(stats.keystrokes),\(frogName),\(escapedApp)")
         }
@@ -790,7 +795,8 @@ final class StatsStore: ObservableObject {
             self.countMode = decoded.countMode
             self.pinyinMode = decoded.pinyinMode
             self.statusBarStyle = decoded.statusBarStyle
-            self.unlockedFrogTiers = Set(decoded.unlockedFrogTiers)
+            self.legacyFrogTiers = decoded.unlockedFrogTiers
+            self.unlockedFrogTiers = Set(decoded.collectedFamily).intersection(FrogTier.allCases.map(\.rawValue))
         } catch {
             // Ignore corrupted/missing storage on boot and keep defaults.
         }
@@ -802,7 +808,8 @@ final class StatsStore: ObservableObject {
             countMode: countMode,
             pinyinMode: pinyinMode,
             statusBarStyle: statusBarStyle,
-            unlockedFrogTiers: unlockedFrogTiers.sorted()
+            unlockedFrogTiers: legacyFrogTiers,
+            collectedFamily: unlockedFrogTiers.sorted()
         )
         do {
             let dir = storageURL.deletingLastPathComponent()
