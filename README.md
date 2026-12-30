@@ -17,16 +17,23 @@
 
 支持 macOS 13 及以上。macOS 26 起使用原生 Liquid Glass，早期系统使用半透明材质。
 
-[下载已发布版本](https://github.com/nivag8899/WordCounter/releases) · 体验上图的新版，请用带有 macOS 26 SDK 的 Xcode 或命令行工具编译。
+[下载 DMG](https://github.com/nivag8899/WordCounter/releases/download/v1.1.1/WordCounter-1.1.1-macOS-universal.dmg) · [下载 ZIP](https://github.com/nivag8899/WordCounter/releases/download/v1.1.1/WordCounter-1.1.1-macOS-universal.zip) · [版本说明与校验值](https://github.com/nivag8899/WordCounter/releases/tag/v1.1.1)
+
+两个安装包均支持 Apple Silicon 和 Intel。退出旧版后，将 `WordCounter.app` 拖入「应用程序」并打开。安装包采用临时签名，未经 Apple 公证。
+
+<details>
+<summary>从源码安装（需 macOS 26 SDK）</summary>
 
 ```bash
 git clone https://github.com/nivag8899/WordCounter.git
 cd WordCounter
 ./build.sh
-open -a WordCounter
+open /Applications/WordCounter.app || open ~/Applications/WordCounter.app
 ```
 
-首次启动，点菜单栏的「未授权」，在「系统设置 → 隐私与安全性 → 辅助功能」中开启 WordCounter。左键看统计，右键可复制战报或导出 CSV。
+</details>
+
+首次启动，点菜单栏的「未授权」，在「系统设置 → 隐私与安全性 → 辅助功能」中开启 WordCounter。若更新后仍显示「未授权」，请移除旧条目并重新添加安装好的应用。左键看统计，右键可复制战报或导出 CSV。
 
 ## 数据留在 Mac 上
 
